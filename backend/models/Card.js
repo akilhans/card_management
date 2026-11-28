@@ -15,6 +15,10 @@ const cardSchema = new mongoose.Schema({
   takenBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   takenAt: { type: Date, default: null },
   limitReachedAt: { type: Date, default: null },
+  // Telegram botdan olingan hozirgi balans
+  balance: { type: Number, default: null },
+  balanceMessageAt: { type: Date, default: null },
+  balanceUpdatedAt: { type: Date, default: null },
 }, { timestamps: true });
 
 module.exports = mongoose.model('Card', cardSchema);

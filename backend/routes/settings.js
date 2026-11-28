@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const Setting = require('../models/Setting');
+const Card = require('../models/Card');
 const { auth, superAdmin } = require('../middleware/auth');
 
 router.get('/', auth, async (req, res) => {
@@ -48,6 +49,14 @@ router.put('/', auth, superAdmin, async (req, res) => {
       { $set: updates },
       { new: true, upsert: true, setDefaultsOnInsert: true }
     );
+
+    // Limit o'zgarganda balansi shu limitga yetgan faol kartalar limit holatiga o'tadi
+    if (updates.globalLimit !== undefined && updates.globalLimit > 0) {
+      await Card.updateMany(
+        { status: 'ACTIVE', balance: { $gte: updates.globalLimit } },
+        { $set: { status: 'LIMIT_REACHED', limitReachedAt: new Date() } }
+      );
+    }
 
     res.json(setting);
   } catch (err) {

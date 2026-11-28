@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../../api/axios';
+import BalanceCell from '../../components/BalanceCell';
+import { UZ_BANKS } from '../../banks';
+
+const OTHER_BANK = '__boshqa__';
 
 const emptyForm = {
   assignedAdmin: '',
@@ -177,6 +181,7 @@ export default function Cards() {
   const [view, setView] = useState('active'); // 'active', 'limit' yoki 'taken'
   const [amounts, setAmounts] = useState({});
   const [copied, setCopied] = useState(null);
+  const [bankCustom, setBankCustom] = useState(false); // ro'yxatda yo'q bank qo'lda yoziladimi
   const [takenDateFilter, setTakenDateFilter] = useState('all');
   const [takenCustomDateFrom, setTakenCustomDateFrom] = useState('');
   const [takenCustomDateTo, setTakenCustomDateTo] = useState('');
@@ -230,7 +235,26 @@ export default function Cards() {
     fetchDepartments();
     fetchCards();
     fetchTakenCards();
+    // Balanslar Telegramdan real vaqtda keladi, sahifa har 15 soniyada yangilanadi
+    const timer = setInterval(() => {
+      fetchCards();
+      fetchTakenCards();
+    }, 15000);
+    return () => clearInterval(timer);
   }, [fetchAdmins, fetchDepartments, fetchCards, fetchTakenCards]);
+
+  // Balansi ma'lum bo'lgan barcha kartalarning umumiy balansi
+  const balanceSummary = useMemo(() => {
+    let total = 0;
+    let count = 0;
+    cards.forEach((c) => {
+      if (c.balance !== null && c.balance !== undefined) {
+        total += Number(c.balance) || 0;
+        count += 1;
+      }
+    });
+    return { total, count };
+  }, [cards]);
 
   const handleAmountChange = (cardId, val) => {
     setAmounts((s) => ({ ...s, [cardId]: val }));
@@ -482,6 +506,7 @@ export default function Cards() {
       ...emptyForm,
       department: selectedDepartment !== 'all' && selectedDepartment !== 'none' ? selectedDepartment : '',
     });
+    setBankCustom(false);
     setError('');
     setShowModal(true);
   };
@@ -498,6 +523,8 @@ export default function Cards() {
       cardHolderName: card.cardHolderName || '',
       cardHolderPhone: formatPhone(card.cardHolderPhone || ''),
     });
+    // Bank ro'yxatda bo'lmasa, qo'lda yozish maydoni ochiladi
+    setBankCustom(Boolean(card.bankName) && !UZ_BANKS.includes(card.bankName));
     setError('');
     setShowModal(true);
   };
@@ -579,10 +606,14 @@ export default function Cards() {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Bu kartani butunlay o\'chirishni xohlaysizmi?')) return;
+  const handleDelete = async (card) => {
+    const last4 = String(card.number || '').replace(/\D/g, '').slice(-4);
+    const question =
+      `*${last4} (${card.bankName || 'bank'}) kartasini butunlay o'chirishni xohlaysizmi? ` +
+      `Bu amalni qaytarib bo'lmaydi.`;
+    if (!window.confirm(question)) return;
     try {
-      await api.delete(`/cards/${id}`);
+      await api.delete(`/cards/${card._id}`);
       fetchCards();
     } catch (err) {
       console.error(err);
@@ -729,6 +760,18 @@ export default function Cards() {
         >
           Olingan kartalar ({takenCards.length})
         </button>
+        <div
+          className="ml-auto px-4 py-3 text-sm text-gray-600 whitespace-nowrap"
+          title="Balansi ma'lum bo'lgan barcha kartalar balansining yig'indisi"
+        >
+          Umumiy balans:{' '}
+          <span className="font-bold text-emerald-700">
+            {balanceSummary.total.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} so'm
+          </span>
+          <span className="ml-2 text-xs text-gray-400">
+            ({balanceSummary.count} / {cards.length} karta)
+          </span>
+        </div>
       </div>
 
       {/* Bo'limlar (Departments) Navigation Pills */}
@@ -985,6 +1028,7 @@ export default function Cards() {
                           <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Telefon</th>
                           <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Admin</th>
                           <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Holat</th>
+                          <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Balans</th>
                           <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Qabul qilingan</th>
                           <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Amallar</th>
                         </tr>
@@ -1054,6 +1098,7 @@ export default function Cards() {
                                   : 'Limit yetdi'}
                               </span>
                             </td>
+                            <td className="px-4 py-3 whitespace-nowrap"><BalanceCell card={card} /></td>
                             <td className="px-4 py-3 text-gray-700 font-medium">{Number(card.receivedAmount || 0).toLocaleString()}</td>
                             <td className="px-4 py-3 text-right">
                               <div className="flex items-center justify-end gap-1 flex-wrap">
@@ -1086,7 +1131,7 @@ export default function Cards() {
                                   Tahrir
                                 </button>
                                 <button
-                                  onClick={() => handleDelete(card._id)}
+                                  onClick={() => handleDelete(card)}
                                   className="text-red-600 hover:text-red-800 text-xs font-medium"
                                 >
                                   O‘chirish
@@ -1405,6 +1450,7 @@ export default function Cards() {
                       <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Telefon</th>
                       <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Admin</th>
                       <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Holat</th>
+                      <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Balans</th>
                       <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Qabul qilingan</th>
                       <th className="text-right px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Amallar</th>
                     </tr>
@@ -1459,6 +1505,7 @@ export default function Cards() {
                               : 'Limit yetdi'}
                           </span>
                         </td>
+                        <td className="px-3 py-3 whitespace-nowrap"><BalanceCell card={card} /></td>
                         <td className="px-3 py-3 text-gray-700">{Number(card.receivedAmount || 0).toLocaleString()}</td>
                         <td className="px-3 py-3 text-right">
                           <div className="flex items-center justify-end gap-1 flex-wrap">
@@ -1492,7 +1539,7 @@ export default function Cards() {
                               Tahrir
                             </button>
                             <button
-                              onClick={() => handleDelete(card._id)}
+                              onClick={() => handleDelete(card)}
                               className="text-red-600 hover:text-red-800 text-xs font-medium"
                             >
                               O‘chirish
@@ -1503,7 +1550,7 @@ export default function Cards() {
                     ))}
                     {selectedGroupCards.length === 0 && (
                       <tr>
-                        <td colSpan={11} className="px-3 py-10 text-center text-gray-400 text-sm">
+                        <td colSpan={12} className="px-3 py-10 text-center text-gray-400 text-sm">
                           Bu turdagi kartalar yo‘q.
                         </td>
                       </tr>
@@ -1630,6 +1677,7 @@ export default function Cards() {
                           <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Tur</th>
                           <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Muddati</th>
                           <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Admin</th>
+                          <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Balans</th>
                           <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Qabul qilingan</th>
                           <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Amallar</th>
                         </tr>
@@ -1678,6 +1726,7 @@ export default function Cards() {
                             </td>
                             <td className="px-4 py-3 font-mono text-gray-700 whitespace-nowrap">{formatExpiry(card.expiryDate)}</td>
                             <td className="px-4 py-3 text-indigo-700 font-medium">{card.assignedAdmin?.username || 'Tayinlanmagan'}</td>
+                            <td className="px-4 py-3 whitespace-nowrap"><BalanceCell card={card} /></td>
                             <td className="px-4 py-3 text-gray-700 font-medium">{Number(card.receivedAmount || 0).toLocaleString()}</td>
                             <td className="px-4 py-3 text-right">
                               <div className="flex items-center justify-end gap-1 flex-wrap">
@@ -1694,7 +1743,7 @@ export default function Cards() {
                                   Tahrir
                                 </button>
                                 <button
-                                  onClick={() => handleDelete(card._id)}
+                                  onClick={() => handleDelete(card)}
                                   className="text-red-600 hover:text-red-800 text-xs font-medium px-1"
                                 >
                                   O‘chirish
@@ -1933,6 +1982,7 @@ export default function Cards() {
                       <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Telefon</th>
                       <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Admin</th>
                       <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Holat</th>
+                      <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Balans</th>
                       <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Qabul qilingan</th>
                       <th className="text-right px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Amallar</th>
                     </tr>
@@ -1972,6 +2022,7 @@ export default function Cards() {
                             Limit yetdi
                           </span>
                         </td>
+                        <td className="px-3 py-3 whitespace-nowrap"><BalanceCell card={card} /></td>
                         <td className="px-3 py-3 text-gray-700">{Number(card.receivedAmount || 0).toLocaleString()}</td>
                         <td className="px-3 py-3 text-right">
                           <div className="flex items-center justify-end gap-1 flex-wrap">
@@ -1989,7 +2040,7 @@ export default function Cards() {
                               Tahrir
                             </button>
                             <button
-                              onClick={() => handleDelete(card._id)}
+                              onClick={() => handleDelete(card)}
                               className="text-red-600 hover:text-red-800 text-xs font-medium"
                             >
                               O‘chirish
@@ -2000,7 +2051,7 @@ export default function Cards() {
                     ))}
                     {selectedGroupCards.length === 0 && (
                       <tr>
-                        <td colSpan={11} className="px-3 py-10 text-center text-gray-400 text-sm">
+                        <td colSpan={12} className="px-3 py-10 text-center text-gray-400 text-sm">
                           Bu turdagi kartalar yo‘q.
                         </td>
                       </tr>
@@ -2109,7 +2160,8 @@ export default function Cards() {
                   <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Admin (olingan)</th>
                   <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Sana</th>
                   <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Vaqt</th>
-                  <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Balans</th>
+                  <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Hozirgi balans</th>
+                  <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Qabul qilingan</th>
                   <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Holat</th>
                   <th className="text-right px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Amallar (Summa qo'shish)</th>
                 </tr>
@@ -2117,7 +2169,7 @@ export default function Cards() {
               <tbody className="divide-y divide-gray-100">
                 {filteredTakenCards.length === 0 ? (
                   <tr>
-                    <td colSpan={13} className="px-3 py-10 text-center text-gray-400 text-sm">
+                    <td colSpan={14} className="px-3 py-10 text-center text-gray-400 text-sm">
                       {takenCards.length === 0 ? 'Hali hech qanday karta olinmagan.' : 'Tanlangan vaqt oralig\'ida karta topilmadi.'}
                     </td>
                   </tr>
@@ -2156,6 +2208,7 @@ export default function Cards() {
                       <td className="px-3 py-3 text-indigo-700 font-medium">{card.takenBy?.username || '-'}</td>
                       <td className="px-3 py-3 text-gray-700 whitespace-nowrap">{formatDate(card.takenAt)}</td>
                       <td className="px-3 py-3 text-gray-700 whitespace-nowrap">{formatTime(card.takenAt)}</td>
+                      <td className="px-3 py-3 whitespace-nowrap"><BalanceCell card={card} /></td>
                       <td className="px-3 py-3 text-gray-900 font-semibold">{Number(card.receivedAmount || 0).toLocaleString()}</td>
                       <td className="px-3 py-3">
                         <span className={`px-2 py-0.5 rounded text-xs font-semibold ${
@@ -2282,15 +2335,39 @@ export default function Cards() {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Karta olingan bank nomi</label>
-                <input
-                  type="text"
-                  value={form.bankName}
-                  onChange={(e) => setForm({ ...form, bankName: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Masalan: Kapitalbank"
-                  required
-                />
+                <label className="block text-sm font-medium text-gray-700 mb-1">Karta olingan bank</label>
+                <select
+                  value={bankCustom ? OTHER_BANK : form.bankName}
+                  onChange={(e) => {
+                    if (e.target.value === OTHER_BANK) {
+                      setBankCustom(true);
+                      setForm({ ...form, bankName: '' });
+                    } else {
+                      setBankCustom(false);
+                      setForm({ ...form, bankName: e.target.value });
+                    }
+                  }}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  required={!bankCustom}
+                >
+                  <option value="">Bankni tanlang...</option>
+                  {UZ_BANKS.map((bank) => (
+                    <option key={bank} value={bank}>
+                      {bank}
+                    </option>
+                  ))}
+                  <option value={OTHER_BANK}>Boshqa bank (ro'yxatda yo'q)</option>
+                </select>
+                {bankCustom && (
+                  <input
+                    type="text"
+                    value={form.bankName}
+                    onChange={(e) => setForm({ ...form, bankName: e.target.value })}
+                    className="w-full mt-2 border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="Bank nomini yozing"
+                    required
+                  />
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Karta raqami</label>

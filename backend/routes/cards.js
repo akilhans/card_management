@@ -222,7 +222,7 @@ router.patch('/:id/take', auth, async (req, res) => {
     const card = await Card.findById(req.params.id);
     if (!card) return res.status(404).json({ message: 'Karta topilmadi' });
     if (card.taken) return res.status(400).json({ message: 'Karta allaqachon olingan' });
-    if (card.assignedAdmin.toString() !== req.user.id)
+    if (!card.assignedAdmin || card.assignedAdmin.toString() !== req.user.id)
       return res.status(403).json({ message: 'Bu karta uchun ruxsat yo\'q' });
 
     card.taken = true;

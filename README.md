@@ -1,0 +1,50 @@
+# Karta boshqaruvi sayti
+
+Super admin va adminlar uchun sayt: kartalar bo'limlar (KZT, RUB, TJS...) va egalar bo'yicha, adminlarga
+biriktirish, kartani "olish", limit va avtomatik qayta faollashtirish. Telegram botlardagi xabarlardan har bir
+kartaning balansi **real vaqtda** avtomatik olinadi.
+
+## Tarkibi
+- `backend/` : server (Node.js, Express, MongoDB) - Railway'da ishlaydi
+- `frontend/` : sayt (React) - Vercel'da ishlaydi
+
+## Bu versiyada yangi
+- Saytdagi **Telegram** bo'limi: telefon raqam + Telegramga kelgan kod bilan akkaunt ulash (2 bosqichli parol
+  ham qo'llanadi). Balanslar real vaqtda olinadi, ehtiyot uchun har 30 daqiqada to'liq tekshiruv.
+- Kartalar jadvallarida **Balans** ustuni va yuqorida **Umumiy balans**. Balans limitga yetsa karta o'zi
+  "Limit bo'lgan kartalar" ga o'tadi. Sozlamalarda limit o'zgarsa ham darhol qo'llanadi.
+- Karta qo'shishda bank O'zbekiston banklari ro'yxatidan tanlanadi (`frontend/src/banks.js`).
+- Kartalar sahifasi har 15 soniyada o'zi yangilanadi.
+- 30 daqiqa harakatsizlikdan keyin avtomatik chiqish, aniqroq login xatolari, favicon.
+- Xavfsizlik: kodga yozilgan tayyor login/parollar olib tashlandi (`routes/auth.js`, `seed.js`).
+
+## Backend sozlamalari (Railway -> Variables)
+| Nomi | Nima |
+|---|---|
+| `MONGO_URI`, `JWT_SECRET` | avvalgidek |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | super admin. Server har ishga tushganda bazadagi super adminni shunga moslaydi |
+| `TG_API_ID`, `TG_API_HASH` | my.telegram.org -> API development tools (bir marta, hamma akkauntlar uchun) |
+| `TG_SESSION_SECRET` | Telegram seanslarini shifrlash kaliti (uzun tasodifiy qator, keyin o'zgartirmang) |
+| `CORS_ORIGINS` | ixtiyoriy: qo'shimcha frontend manzillari (vergul bilan) |
+| `TG_REALTIME`, `TG_EVERY_MINUTES` | ixtiyoriy: real vaqtni o'chirish (`0`) va to'liq tekshiruv oralig'i (standart 30) |
+
+Backendga yangi `telegram` kutubxonasi qo'shilgan. `backend/package-lock.json` ataylab olib tashlangan: eski fayl
+yangi kutubxonani bilmagani uchun Railway'da o'rnatish xato berardi. Railway endi `npm install` bilan o'zi o'rnatadi.
+Xohlasangiz, kompyuterda `backend` papkasida `npm install` qilib, yangi `package-lock.json` ni yuklashingiz mumkin.
+
+## Frontend
+Backend manzili `frontend/src/api/axios.js` da (Railway manzili), avvalgidek.
+
+## Telegram ulash
+1. Yuqoridagi `TG_*` sozlamalarini kiriting va backendni qayta ishga tushiring.
+2. Saytga super admin bo'lib kiring -> **Telegram** -> **+ Akkaunt ulash**.
+3. Telefon raqam va balans xabari keladigan botlarning @nomini yozing -> **Kod yuborish**.
+4. Telegram ilovangizga ("Telegram" rasmiy chatiga) kelgan kodni kiriting. 2 bosqichli parol bo'lsa, uni ham.
+5. Akkaunt "Ulangan" va "⚡ Real vaqt" bo'ladi. Botdan xabar kelishi bilan balans saytga yoziladi.
+
+Botlarga hech narsa yuborilmaydi, faqat ro'yxatdagi botlarning xabarlari o'qiladi. Kirish kaliti bazada
+shifrlangan saqlanadi. Backend bitta nusxada ishlashi kerak (Railway'da replicas = 1).
+
+## Xavfsizlik
+- `.env` fayllarini GitHub'ga yuklamang, GitHub loyihasi Private bo'lsin.
+- Telegram akkaunt kerak bo'lmay qolsa saytda **Uzish** ni bosing (Telegramdagi seans ham yopiladi).

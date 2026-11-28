@@ -6,6 +6,7 @@ import Login from './pages/Login';
 import Admins from './pages/superadmin/Admins';
 import Cards from './pages/superadmin/Cards';
 import Settings from './pages/superadmin/Settings';
+import Telegram from './pages/superadmin/Telegram';
 import AdminCardsPage from './pages/admin/AdminCardsPage';
 
 const ProtectedRoute = ({ children, role }) => {
@@ -14,6 +15,14 @@ const ProtectedRoute = ({ children, role }) => {
   if (!user) return <Navigate to="/login" replace />;
   if (role && user.role !== role) return <Navigate to="/login" replace />;
   return children;
+};
+
+// Tizimga kirgan foydalanuvchi "orqaga" bilan login sahifasiga tushib qolmasin
+const LoginRoute = () => {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="flex items-center justify-center h-screen text-gray-500">Yuklanmoqda...</div>;
+  if (user) return <Navigate to="/" replace />;
+  return <Login />;
 };
 
 const HomeRedirect = () => {
@@ -31,7 +40,7 @@ function AppRoutes() {
       {user && <Navbar />}
       <div className="min-h-screen bg-gray-100">
         <Routes>
-          <Route path="/login" element={<Login />} />
+          <Route path="/login" element={<LoginRoute />} />
           <Route path="/" element={<HomeRedirect />} />
 
           <Route path="/superadmin/admins" element={
@@ -42,6 +51,9 @@ function AppRoutes() {
           } />
           <Route path="/superadmin/settings" element={
             <ProtectedRoute role="super_admin"><Settings /></ProtectedRoute>
+          } />
+          <Route path="/superadmin/telegram" element={
+            <ProtectedRoute role="super_admin"><Telegram /></ProtectedRoute>
           } />
 
           <Route path="/admin/cards" element={

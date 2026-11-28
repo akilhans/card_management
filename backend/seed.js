@@ -7,19 +7,24 @@ const seed = async () => {
   try {
     await mongoose.connect(process.env.MONGO_URI);
 
-    const hashedPassword = await bcrypt.hash('Dadakhanov17', 10);
+    const { ADMIN_USERNAME, ADMIN_PASSWORD } = process.env;
+    if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
+      console.log('.env da ADMIN_USERNAME va ADMIN_PASSWORD ni kiriting');
+      process.exit(1);
+    }
+    const hashedPassword = await bcrypt.hash(ADMIN_PASSWORD, 10);
 
     const existing = await User.findOne({ role: 'super_admin' });
 
     if (existing) {
-      existing.username = 'JEK';
+      existing.username = ADMIN_USERNAME;
       existing.password = hashedPassword;
       await existing.save();
 
       console.log('✅ Super admin updated');
     } else {
       await User.create({
-        username: 'JEK',
+        username: ADMIN_USERNAME,
         password: hashedPassword,
         role: 'super_admin',
       });
