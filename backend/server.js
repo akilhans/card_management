@@ -1,6 +1,29 @@
 require("dotenv").config();
 
+// telegram kutubxonasi ulanish uzilganda "Error: TIMEOUT"ni to'liq stack bilan console.error ga yozadi
+// va o'zi qayta ulanadi. Bu shovqinni bitta qisqa ogohlantirishga aylantiramiz va ulanishlarni tekshirtiramiz.
+const originalConsoleError = console.error.bind(console);
+let lastTgTimeoutLog = 0;
+console.error = (...args) => {
+  const e = args[0];
+  if (e instanceof Error && e.message === "TIMEOUT" && /[\\/]telegram[\\/]/.test(e.stack || "")) {
+    const now = Date.now();
+    if (now - lastTgTimeoutLog > 60 * 1000) {
+      lastTgTimeoutLog = now;
+      console.warn("[telegram] ulanish vaqtincha uzildi (TIMEOUT), qayta ulanmoqda");
+    }
+    try {
+      require("./services/telegramLive").onTimeout();
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  originalConsoleError(...args);
+};
+
 const express = require("express");
+const mongoose = require("mongoose");
 const cors = require("cors");
 const cron = require("node-cron");
 const connectDB = require("./config/db");
@@ -90,6 +113,23 @@ app.get("/", (req, res) => {
   res.json({
     success: true,
     message: "Card Management Backend is running",
+  });
+});
+
+// Railway healthcheck: server va baza ishlayaptimi
+app.get("/health", (req, res) => {
+  const dbOk = mongoose.connection.readyState === 1;
+  let telegramLive = 0;
+  try {
+    telegramLive = require("./services/telegramLive").liveCount();
+  } catch {
+    /* ignore */
+  }
+  res.status(dbOk ? 200 : 503).json({
+    ok: dbOk,
+    db: dbOk ? "connected" : "disconnected",
+    telegramLive,
+    uptimeSec: Math.round(process.uptime()),
   });
 });
 
