@@ -56,8 +56,6 @@ app.use(
   })
 );
 
-// Karta rasmi base64 bo'lib keladi, shuning uchun faqat shu manzilga kattaroq limit
-app.use("/api/cards/scan", express.json({ limit: "15mb" }));
 app.use(express.json());
 
 // Connect to database on startup (non-blocking)
