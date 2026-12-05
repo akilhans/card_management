@@ -175,7 +175,9 @@ router.patch('/:id/received', auth, superAdmin, async (req, res) => {
     const globalLimit = setting ? setting.globalLimit : 0;
 
     card.receivedAmount = amount;
-    if (globalLimit > 0 && amount >= globalLimit) {
+    // Limit: qabul qilingan summa YOKI Telegramdan kelgan balans limitga yetgan bo'lsa
+    const balanceReached = globalLimit > 0 && card.balance !== null && card.balance !== undefined && card.balance >= globalLimit;
+    if (globalLimit > 0 && (amount >= globalLimit || balanceReached)) {
       card.status = 'LIMIT_REACHED';
       if (!card.limitReachedAt) card.limitReachedAt = new Date();
     } else {
