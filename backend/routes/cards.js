@@ -31,7 +31,8 @@ router.get('/', auth, async (req, res) => {
       const cards = await populateCard(Card.find(filter)).sort({ createdAt: -1 });
       return res.json(cards);
     }
-    const filter = { assignedAdmin: req.user.id, taken: false };
+    // Bloklangan kartalar adminlarga ko'rsatilmaydi
+    const filter = { assignedAdmin: req.user.id, taken: false, blocked: { $ne: true } };
     if (req.query.department) {
       if (req.query.department === 'none' || req.query.department === 'null') {
         filter.department = null;
@@ -67,6 +68,32 @@ router.get('/my-used', auth, async (req, res) => {
     }
     const cards = await populateCard(Card.find({ takenBy: req.user.id, taken: true })).sort({ takenAt: -1 });
     res.json(cards);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// Karta raqamining boshidan (BIN) bank va turni aniqlash: saytdagi shu BIN'li kartalardan o'rganiladi
+router.get('/bin', auth, superAdmin, async (req, res) => {
+  try {
+    const digits = String(req.query.number || '').replace(/\D/g, '');
+    if (digits.length < 6) return res.json({ bankName: null, type: null, count: 0 });
+    const cards = await Card.find({}, 'number bankName type').lean();
+    for (const len of [8, 6]) {
+      if (digits.length < len) continue;
+      const prefix = digits.slice(0, len);
+      const counts = new Map();
+      for (const c of cards) {
+        if (!String(c.number || '').replace(/\D/g, '').startsWith(prefix) || !c.bankName) continue;
+        const k = `${c.bankName}|${c.type || ''}`;
+        counts.set(k, (counts.get(k) || 0) + 1);
+      }
+      if (!counts.size) continue;
+      const [best, count] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+      const [bankName, type] = best.split('|');
+      return res.json({ bankName, type: type || null, count });
+    }
+    res.json({ bankName: null, type: null, count: 0 });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -216,6 +243,25 @@ router.patch('/:id/reactivate', auth, superAdmin, async (req, res) => {
   }
 });
 
+// Bank bloklagan kartani bloklash / blokdan chiqarish
+const setBlocked = (blocked) => async (req, res) => {
+  try {
+    const card = await populateCard(
+      Card.findByIdAndUpdate(
+        req.params.id,
+        { blocked, blockedAt: blocked ? new Date() : null },
+        { new: true }
+      )
+    );
+    if (!card) return res.status(404).json({ message: 'Karta topilmadi' });
+    res.json(card);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+router.patch('/:id/block', auth, superAdmin, setBlocked(true));
+router.patch('/:id/unblock', auth, superAdmin, setBlocked(false));
+
 router.patch('/:id/take', auth, async (req, res) => {
   try {
     if (req.user.role !== 'admin')
@@ -224,6 +270,7 @@ router.patch('/:id/take', auth, async (req, res) => {
     const card = await Card.findById(req.params.id);
     if (!card) return res.status(404).json({ message: 'Karta topilmadi' });
     if (card.taken) return res.status(400).json({ message: 'Karta allaqachon olingan' });
+    if (card.blocked) return res.status(400).json({ message: 'Karta bank tomonidan bloklangan' });
     if (!card.assignedAdmin || card.assignedAdmin.toString() !== req.user.id)
       return res.status(403).json({ message: 'Bu karta uchun ruxsat yo\'q' });
 
