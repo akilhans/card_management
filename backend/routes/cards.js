@@ -94,65 +94,6 @@ router.post('/', auth, superAdmin, async (req, res) => {
   }
 });
 
-// Karta rasmidan maydonlarni o'qish. Bazaga hech narsa yozmaydi, rasm saqlanmaydi.
-// Body: { image: base64 (JPEG/PNG/WebP), mediaType, banks: [bank nomlari] }
-const scanHits = new Map(); // foydalanuvchi -> so'nggi daqiqadagi so'rovlar vaqti
-const SCAN_PER_MIN = 30;
-const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
-router.post('/scan', auth, superAdmin, async (req, res) => {
-  const { readCards, masked, Anthropic } = require('../services/cardOcr');
-  try {
-    const who = String(req.user.id || req.user._id || req.ip);
-    const now = Date.now();
-    const hits = (scanHits.get(who) || []).filter((t) => now - t < 60 * 1000);
-    if (hits.length >= SCAN_PER_MIN) {
-      return res.status(429).json({ message: 'Juda ko\'p so\'rov, bir daqiqadan keyin urinib ko\'ring' });
-    }
-    hits.push(now);
-    scanHits.set(who, hits);
-
-    const { image, mediaType, banks } = req.body || {};
-    if (!image || typeof image !== 'string') return res.status(400).json({ message: 'Rasm yuborilmadi' });
-    if (!MEDIA_TYPES.includes(mediaType)) return res.status(400).json({ message: 'Faqat JPG, PNG yoki WebP rasm' });
-    if (image.length > 10 * 1024 * 1024 * 1.37) return res.status(413).json({ message: 'Rasm 10 MB dan katta' });
-    const bankList = Array.isArray(banks) ? banks.map(String).slice(0, 100) : [];
-
-    const cards = await readCards({ image, mediaType, banks: bankList });
-
-    // Bazada shu raqamli karta bormi (raqam bo'shliq bilan yoki bo'shliqsiz saqlangan bo'lishi mumkin)
-    const result = [];
-    for (const c of cards) {
-      let existsOwner = null;
-      if (c.digits.length >= 12) {
-        const re = new RegExp(`^\\s*${c.digits.split('').join('\\s*')}\\s*$`);
-        const found = await Card.findOne({ number: re }).select('cardHolderName cardHolderPhone');
-        if (found) existsOwner = { cardHolderName: found.cardHolderName, cardHolderPhone: found.cardHolderPhone };
-      }
-      const { digits, ...rest } = c;
-      result.push({ ...rest, existsOwner });
-    }
-    console.log(`[scan] ${result.length} ta karta o'qildi: ${cards.map((c) => masked(c.digits)).join(', ')}`);
-    res.json({ cards: result });
-  } catch (err) {
-    const isA = (cls) => typeof cls === 'function' && err instanceof cls;
-    if (isA(Anthropic.RateLimitError)) {
-      return res.status(429).json({ message: 'Vision AI band, birozdan keyin qayta urinib ko\'ring' });
-    }
-    if (isA(Anthropic.AuthenticationError)) {
-      return res.status(503).json({ message: 'ANTHROPIC_API_KEY noto\'g\'ri' });
-    }
-    if (isA(Anthropic.APIError)) {
-      console.warn('[scan] Vision AI xatosi:', err.status, err.message);
-      return res.status(502).json({ message: 'Vision AI javob bermadi, qayta urinib ko\'ring' });
-    }
-    if (err instanceof SyntaxError) {
-      return res.status(502).json({ message: 'Rasmni o\'qib bo\'lmadi, qayta urinib ko\'ring' });
-    }
-    res.status(err.status || 500).json({ message: err.message });
-  }
-});
-
 router.put('/:id', auth, superAdmin, async (req, res) => {
   try {
     const { assignedAdmin, department, type, number, expiryDate, bankName, cardHolderName, cardHolderPhone } = req.body;
