@@ -16,16 +16,23 @@ const amountAfter = (marker, text) => {
 
 function parseAmount(s) {
   let t = String(s).replace(/[\s\u00a0'’]/g, '');
-  if (t.includes(',')) {
-    t = t.replace(/\./g, '').replace(',', '.');
-  } else if (/\.\d{1,2}$/.test(t)) {
-    t = t.replace(/\.(?=.*\.)/g, '');
-  } else {
-    t = t.replace(/\./g, '');
-  }
-  const n = Number(t);
+  // Oxirgi ajratgichdan keyin 1-2 raqam bo'lsa - u kasr qismi, qolganlari minglik ajratgich:
+  // "250.901,52" "283022.76" "1188.08" "1,234.56" "290.92." "250.901"
+  t = t.replace(/[.,]+$/, '');
+  if (!/^\d/.test(t)) return null;
+  const m = t.match(/^(.*?)[.,](\d{1,2})$/);
+  const whole = (m ? m[1] : t).replace(/[.,]/g, '');
+  const n = Number(m ? `${whole}.${m[2]}` : whole);
   return Number.isFinite(n) ? n : null;
 }
+
+// Karta boshidagi raqamlardan turini aniqlaydi
+const typeFromPrefix = (p) => {
+  const d = String(p || '');
+  if (/^9860/.test(d)) return 'HUMO';
+  if (/^(8600|5614)/.test(d)) return 'UZCARD';
+  return null;
+};
 
 // Bitta tranzaksiya xabari
 function parseSingle(text) {
@@ -40,14 +47,14 @@ function parseSingle(text) {
   if (balance === null) return [];
 
   const cardLine = (text.match(/💳[^\n]*/) || [text])[0];
-  const l4 = cardLine.match(/\*+\s*(\d{4})/);
+  const l4 = cardLine.match(/(\d*)\*+\s*(\d{4})/);
   if (!l4) return [];
-  const last4 = l4[1];
+  const last4 = l4[2];
 
   let type = null;
   const t = cardLine.match(/HUMO|UZCARD/i);
   if (t) type = t[0].toUpperCase();
-  else if (marker === '💵') type = 'UZCARD';
+  else type = typeFromPrefix(l4[1]) || (marker === '💵' ? 'UZCARD' : null);
 
   return [{ type, last4, balance }];
 }
@@ -57,12 +64,12 @@ function parseUzcardOverview(text) {
   const out = [];
   const blocks = text.split(/💳\s*Karta:/i).slice(1);
   for (const b of blocks) {
-    const c = b.match(/\d*[*•]+(\d{4})/); // faqat oxirgi 4 raqam kerak, karta boshi emas
+    const c = b.match(/(\d*)[*•]+(\d{4})/); // karta boshi (bo'lsa) faqat turini aniqlash uchun
     const raw = amountAfter('💸', b);
     if (!c || raw === null) continue;
     const balance = parseAmount(raw);
     if (balance === null) continue;
-    out.push({ type: null, last4: c[1], balance });
+    out.push({ type: typeFromPrefix(c[1]), last4: c[2], balance });
   }
   return out;
 }
@@ -93,4 +100,4 @@ function parseAll(text) {
   return parseSingle(text);
 }
 
-module.exports = { parseAll, parseAmount };
+module.exports = { parseAll, parseAmount, typeFromPrefix };

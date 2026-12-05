@@ -2,13 +2,18 @@ const Card = require('../models/Card');
 const Setting = require('../models/Setting');
 
 const last4Of = (n) => String(n || '').replace(/\D/g, '').slice(-4);
+// Telefon raqamini solishtirish uchun oxirgi 9 raqam (+998 bo'lsa ham, bo'lmasa ham bir xil)
+const phone9 = (p) => String(p || '').replace(/\D/g, '').slice(-9);
 
 // Topilgan balanslarni kartalarga yozadi (Telegram o'quvchi ham, tashqi reader ham shuni ishlatadi).
 // items: [{ type: 'HUMO'|'UZCARD'|null, last4: '1234', balance: 123.45, messageDate: ISO }]
+// opts.ownerPhone: xabar kelgan Telegram akkaunt egasining telefoni. Oxirgi 4 raqami bir xil
+// bir nechta karta bo'lsa, shu egasiga tegishli kartasi tanlanadi.
 // Faqat xabar sanasi saqlangandan YANGI bo'lsagina yozadi, eski balans yangisini bosib ketmaydi.
-async function applyBalances(items) {
+async function applyBalances(items, opts = {}) {
   const list = Array.isArray(items) ? items : [];
-  const cards = await Card.find({}, 'type number limitReachedAt').lean();
+  const owner = phone9(opts.ownerPhone);
+  const cards = await Card.find({}, 'type number limitReachedAt status cardHolderPhone').lean();
   const setting = await Setting.findOne().lean();
   const limit = setting ? Number(setting.globalLimit) || 0 : 0;
 
@@ -24,6 +29,7 @@ async function applyBalances(items) {
   const ops = [];
   const unmatched = [];
   const ambiguous = [];
+  const limitHit = [];
 
   for (const it of list) {
     const last4 = String(it.last4 || '');
@@ -35,6 +41,11 @@ async function applyBalances(items) {
     // Tur + oxirgi 4 raqam bo'yicha topilmasa, faqat oxirgi 4 raqam bo'yicha qidiriladi
     let candidates = type ? byKey.get(`${type}:${last4}`) || [] : [];
     if (!candidates.length) candidates = byLast4.get(last4) || [];
+    // Bir nechta karta mos kelsa: Telegram akkaunt egasining telefoni bo'yicha ajratamiz
+    if (candidates.length > 1 && owner.length === 9) {
+      const own = candidates.filter((c) => phone9(c.cardHolderPhone) === owner);
+      if (own.length) candidates = own;
+    }
 
     if (candidates.length === 0) {
       unmatched.push(`${type || '?'} *${last4}`);
@@ -50,6 +61,7 @@ async function applyBalances(items) {
     if (reached) {
       fields.status = 'LIMIT_REACHED';
       fields.limitReachedAt = candidates[0].limitReachedAt || new Date();
+      if (candidates[0].status !== 'LIMIT_REACHED') limitHit.push(`${candidates[0].type} *${last4}`);
     }
     ops.push({
       updateOne: {
@@ -70,6 +82,9 @@ async function applyBalances(items) {
   if (ops.length) {
     const r = await Card.bulkWrite(ops, { ordered: true });
     updated = r.modifiedCount;
+  }
+  if (updated && limitHit.length) {
+    console.log(`[limit] balans limitga (${limit}) yetdi: ${limitHit.join(', ')}`);
   }
   return { updated, unmatched, ambiguous };
 }

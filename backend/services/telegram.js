@@ -183,7 +183,7 @@ async function readAccount(acc) {
     }
     const items = [...newest.values()];
     result.found = items.length;
-    if (items.length) Object.assign(result, await applyBalances(items));
+    if (items.length) Object.assign(result, await applyBalances(items, { ownerPhone: acc.phone }));
     acc.lastError = result.botErrors.join('; ');
   } catch (e) {
     acc.lastError = friendly(e);

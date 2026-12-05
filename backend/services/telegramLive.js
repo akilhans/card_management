@@ -46,12 +46,17 @@ async function onMessage(accId, entry, event) {
     const items = parseAll(m.message).map((p) => ({ ...p, messageDate }));
     if (!items.length) return; // balansi yo'q xabar
     await connectDB();
-    const r = await applyBalances(items);
+    const r = await applyBalances(items, { ownerPhone: entry.phone });
     await TgAccount.updateOne(
       { _id: accId },
       { $set: { lastLiveAt: new Date() }, $inc: { liveUpdates: r.updated } }
     );
-    log(`${entry.name}: yangi xabar, ${items.length} ta balans, ${r.updated} ta karta yangilandi`);
+    // Balans yozilmasa sababini ham ko'rsatamiz (karta saytda yo'q yoki oxirgi 4 raqami bir xil kartalar bor)
+    const why = [
+      r.unmatched.length ? `saytda topilmadi: ${r.unmatched.join(', ')}` : '',
+      r.ambiguous.length ? `oxirgi 4 raqami bir xil kartalar: ${r.ambiguous.join(', ')}` : '',
+    ].filter(Boolean).join('; ');
+    log(`${entry.name}: yangi xabar, ${items.length} ta balans, ${r.updated} ta karta yangilandi${why ? ` (${why})` : ''}`);
   } catch (e) {
     log(`${entry.name}: xabarni yozishda xato:`, e.message);
   }
@@ -75,7 +80,7 @@ async function startAccount(acc) {
       }
     }
     await client.getMe(); // Telegram yangi xabarlarni yuborishni boshlashi uchun
-    const entry = { client, botIds, name: mask(acc.name), sig: signature(acc), lastPing: Date.now() };
+    const entry = { client, botIds, name: mask(acc.name), phone: acc.phone, sig: signature(acc), lastPing: Date.now() };
     entry.event = new NewMessage({ incoming: true });
     entry.handler = (ev) => onMessage(acc._id, entry, ev);
     client.addEventHandler(entry.handler, entry.event);
@@ -95,6 +100,7 @@ async function markDead(acc, e) {
 
 // Bazadagi faol akkauntlar bilan ochiq ulanishlarni moslaydi
 async function syncLive() {
+  if (stopping) return;
   if (syncing) return syncing;
   syncing = (async () => {
     await connectDB();
@@ -145,23 +151,42 @@ async function syncLive() {
   }
 }
 
+// Yangi deploy paytida eski server bir necha soniya ishlab turadi. Ikkala server bir vaqtda
+// bir xil Telegram seansiga ulansa, Telegram seansni bekor qilishi mumkin (AUTH_KEY_DUPLICATED).
+// Shuning uchun yangi server biroz kutib, eski server to'xtagandan keyin ulanadi.
+const START_DELAY_MS = Math.max(0, Number(process.env.TG_START_DELAY_MS ?? 30000));
+let stopping = false;
+let checkTimer = null;
+
 function startRealtime() {
   if (started) return;
   started = true;
-  log('real vaqt rejimi yoqildi');
-  setTimeout(syncLive, 3000);
-  setInterval(syncLive, CHECK_EVERY_MS);
+  log(`real vaqt rejimi yoqildi (${Math.round(START_DELAY_MS / 1000)} soniyadan keyin ulanadi)`);
+  setTimeout(() => {
+    if (stopping) return;
+    syncLive();
+    checkTimer = setInterval(syncLive, CHECK_EVERY_MS);
+  }, START_DELAY_MS);
+}
+
+// Server to'xtatilayotganda (deploy, restart) hamma Telegram ulanishlarini yopadi
+async function stopAll() {
+  stopping = true;
+  if (checkTimer) clearInterval(checkTimer);
+  const ids = [...live.keys()];
+  await Promise.all(ids.map((id) => stopAccount(id).catch(() => {})));
+  return ids.length;
 }
 
 // Saytda akkaunt ulanganda, o'zgarganda yoki o'chirilganda darhol qo'llash uchun
 function refreshSoon() {
-  if (started) setTimeout(syncLive, 500);
+  if (started && checkTimer) setTimeout(syncLive, 500);
 }
 
 // Telegram ulanishi TIMEOUT bersa: bir necha soniyadan keyin hamma ulanishlarni tekshirib, o'liklarini qayta ochadi
 let timeoutTimer = null;
 function onTimeout() {
-  if (!started || timeoutTimer) return;
+  if (!started || !checkTimer || timeoutTimer) return;
   forcePing = true;
   timeoutTimer = setTimeout(() => {
     timeoutTimer = null;
@@ -172,4 +197,7 @@ function onTimeout() {
 const isRunning = () => started;
 const liveCount = () => live.size;
 
-module.exports = { startRealtime, refreshSoon, stopAccount, isRunning, onTimeout, liveCount };
+// Telegram ulanishlari ochiqmi (kutish vaqti tugab, birinchi ulanish boshlanganmi)
+const isConnecting = () => Boolean(checkTimer) && !stopping;
+
+module.exports = { startRealtime, refreshSoon, stopAccount, stopAll, isRunning, isConnecting, onTimeout, liveCount };
