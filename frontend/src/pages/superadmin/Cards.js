@@ -1,9 +1,18 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import api from '../../api/axios';
 import BalanceCell from '../../components/BalanceCell';
 import { UZ_BANKS } from '../../banks';
 
 const OTHER_BANK = '__boshqa__';
+
+// Karta raqamining boshidan turini aniqlash
+const detectCardType = (digits) => {
+  if (/^9860/.test(digits)) return 'HUMO';
+  if (/^(8600|5614)/.test(digits)) return 'UZCARD';
+  if (/^4/.test(digits)) return 'VISA';
+  if (/^(5[1-5]|2[2-7])/.test(digits)) return 'MASTERCARD';
+  return null;
+};
 
 const emptyForm = {
   assignedAdmin: '',
@@ -172,6 +181,8 @@ export default function Cards() {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(emptyForm);
+  const formRef = useRef(form);
+  formRef.current = form;
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSearchView, setActiveSearchView] = useState('cards'); // 'cards' or 'owners'
@@ -182,6 +193,9 @@ export default function Cards() {
   const [amounts, setAmounts] = useState({});
   const [copied, setCopied] = useState(null);
   const [bankCustom, setBankCustom] = useState(false); // ro'yxatda yo'q bank qo'lda yoziladimi
+  const [binHint, setBinHint] = useState(''); // karta raqamidan aniqlangan tur va bank
+  const binTimer = useRef(null);
+  const autoBank = useRef(''); // avtomatik qo'yilgan bank (qo'lda tanlangan bo'lsa, ustidan yozilmaydi)
   const [takenDateFilter, setTakenDateFilter] = useState('all');
   const [takenCustomDateFrom, setTakenCustomDateFrom] = useState('');
   const [takenCustomDateTo, setTakenCustomDateTo] = useState('');
@@ -415,7 +429,7 @@ export default function Cards() {
 
   // Kartalar sonlari (Aktiv kartalar + Limit yetgan kartalar = Barcha kartalar)
   const activeCardsCount = useMemo(() => {
-    return departmentFilteredCards.filter((c) => !c.taken && c.status === 'ACTIVE').length;
+    return departmentFilteredCards.filter((c) => !c.taken && !c.blocked && c.status === 'ACTIVE').length;
   }, [departmentFilteredCards]);
 
   const limitCardsCount = useMemo(() => {
@@ -507,8 +521,44 @@ export default function Cards() {
       department: selectedDepartment !== 'all' && selectedDepartment !== 'none' ? selectedDepartment : '',
     });
     setBankCustom(false);
+    setBinHint('');
+    autoBank.current = '';
     setError('');
     setShowModal(true);
+  };
+
+  // Karta raqami yozilganda turi va banki avtomatik aniqlanadi
+  const handleNumberChange = (value) => {
+    const digits = value.replace(/\D/g, '');
+    const type = detectCardType(digits);
+    setForm((f) => ({ ...f, number: value, ...(type ? { type } : {}) }));
+    clearTimeout(binTimer.current);
+    if (digits.length < 6) {
+      setBinHint(type ? type : '');
+      return;
+    }
+    binTimer.current = setTimeout(async () => {
+      try {
+        const res = await api.get('/cards/bin', { params: { number: digits.slice(0, 8) } });
+        const { bankName, type: learnedType } = res.data || {};
+        const finalType = type || learnedType || null;
+        if (bankName) {
+          // Bank qo'lda tanlangan bo'lsa, o'zgartirilmaydi
+          const current = formRef.current.bankName;
+          const manual = current && current !== autoBank.current;
+          if (!manual) {
+            autoBank.current = bankName;
+            setBankCustom(!UZ_BANKS.includes(bankName));
+          }
+          setForm((f) => ({ ...f, ...(manual ? {} : { bankName }), ...(finalType ? { type: finalType } : {}) }));
+          setBinHint(`${finalType || ''}${finalType ? ' · ' : ''}${bankName}`);
+        } else {
+          setBinHint(`${finalType || ''}${finalType ? ' · ' : ''}bank aniqlanmadi, ro'yxatdan tanlang`);
+        }
+      } catch {
+        setBinHint(type || '');
+      }
+    }, 400);
   };
 
   const handleOpenEdit = (card) => {
@@ -525,6 +575,8 @@ export default function Cards() {
     });
     // Bank ro'yxatda bo'lmasa, qo'lda yozish maydoni ochiladi
     setBankCustom(Boolean(card.bankName) && !UZ_BANKS.includes(card.bankName));
+    setBinHint('');
+    autoBank.current = '';
     setError('');
     setShowModal(true);
   };
@@ -627,6 +679,21 @@ export default function Cards() {
       await Promise.all([fetchCards(), fetchTakenCards()]);
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  // Bank bloklagan kartani bloklash / blokdan chiqarish
+  const handleToggleBlock = async (card) => {
+    const last4 = String(card.number || '').replace(/\D/g, '').slice(-4);
+    const question = card.blocked
+      ? `*${last4} kartasini blokdan chiqarasizmi? Karta yana adminlarga ko'rinadi.`
+      : `*${last4} (${card.bankName || 'bank'}) kartasini bloklaysizmi? Bloklangan karta adminlarga ko'rinmaydi va ishlatilmaydi.`;
+    if (!window.confirm(question)) return;
+    try {
+      await api.patch(`/cards/${card._id}/${card.blocked ? 'unblock' : 'block'}`);
+      await Promise.all([fetchCards(), fetchTakenCards()]);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Xatolik yuz berdi');
     }
   };
 
@@ -1097,6 +1164,9 @@ export default function Cards() {
                                   ? 'Faol'
                                   : 'Limit yetdi'}
                               </span>
+                              {card.blocked && (
+                                <span className="ml-1 px-2 py-0.5 rounded text-xs font-semibold bg-gray-800 text-white">Bloklangan</span>
+                              )}
                             </td>
                             <td className="px-4 py-3 whitespace-nowrap"><BalanceCell card={card} /></td>
                             <td className="px-4 py-3 text-gray-700 font-medium">{Number(card.receivedAmount || 0).toLocaleString()}</td>
@@ -1124,6 +1194,12 @@ export default function Cards() {
                                     Faollashtirish
                                   </button>
                                 )}
+                                <button
+                                  onClick={() => handleToggleBlock(card)}
+                                  className={`text-xs font-medium ${card.blocked ? 'text-green-700 hover:text-green-900' : 'text-gray-700 hover:text-black'}`}
+                                >
+                                  {card.blocked ? 'Blokdan chiqarish' : 'Bloklash'}
+                                </button>
                                 <button
                                   onClick={() => handleOpenEdit(card)}
                                   className="text-blue-600 hover:text-blue-800 text-xs font-medium"
@@ -1504,6 +1580,9 @@ export default function Cards() {
                               ? 'Faol'
                               : 'Limit yetdi'}
                           </span>
+                          {card.blocked && (
+                            <span className="ml-1 px-2 py-0.5 rounded text-xs font-semibold bg-gray-800 text-white">Bloklangan</span>
+                          )}
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap"><BalanceCell card={card} /></td>
                         <td className="px-3 py-3 text-gray-700">{Number(card.receivedAmount || 0).toLocaleString()}</td>
@@ -1532,6 +1611,12 @@ export default function Cards() {
                                 Faollashtirish
                               </button>
                             )}
+                            <button
+                              onClick={() => handleToggleBlock(card)}
+                              className={`text-xs font-medium ${card.blocked ? 'text-green-700 hover:text-green-900' : 'text-gray-700 hover:text-black'}`}
+                            >
+                              {card.blocked ? 'Blokdan chiqarish' : 'Bloklash'}
+                            </button>
                             <button
                               onClick={() => handleOpenEdit(card)}
                               className="text-blue-600 hover:text-blue-800 text-xs font-medium"
@@ -2021,6 +2106,9 @@ export default function Cards() {
                           <span className="px-2 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-700">
                             Limit yetdi
                           </span>
+                          {card.blocked && (
+                            <span className="ml-1 px-2 py-0.5 rounded text-xs font-semibold bg-gray-800 text-white">Bloklangan</span>
+                          )}
                         </td>
                         <td className="px-3 py-3 whitespace-nowrap"><BalanceCell card={card} /></td>
                         <td className="px-3 py-3 text-gray-700">{Number(card.receivedAmount || 0).toLocaleString()}</td>
@@ -2032,6 +2120,12 @@ export default function Cards() {
                               title="Kartani faollashtirish (guruh aktiv kartalarga qaytadi)"
                             >
                               Faollashtirish
+                            </button>
+                            <button
+                              onClick={() => handleToggleBlock(card)}
+                              className={`text-xs font-medium ${card.blocked ? 'text-green-700 hover:text-green-900' : 'text-gray-700 hover:text-black'}`}
+                            >
+                              {card.blocked ? 'Blokdan chiqarish' : 'Bloklash'}
                             </button>
                             <button
                               onClick={() => handleOpenEdit(card)}
@@ -2216,6 +2310,9 @@ export default function Cards() {
                         }`}>
                           {card.status === 'ACTIVE' ? 'Faol' : 'Limit yetdi'}
                         </span>
+                        {card.blocked && (
+                          <span className="ml-1 px-2 py-0.5 rounded text-xs font-semibold bg-gray-800 text-white">Bloklangan</span>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-right">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
@@ -2241,6 +2338,12 @@ export default function Cards() {
                               Faollashtirish
                             </button>
                           )}
+                          <button
+                            onClick={() => handleToggleBlock(card)}
+                            className={`text-xs font-medium ${card.blocked ? 'text-green-700 hover:text-green-900' : 'text-gray-700 hover:text-black'}`}
+                          >
+                            {card.blocked ? 'Blokdan chiqarish' : 'Bloklash'}
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -2318,6 +2421,18 @@ export default function Cards() {
               )}
 
               <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Karta raqami</label>
+                <input
+                  type="text"
+                  value={form.number}
+                  onChange={(e) => handleNumberChange(e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="8600 0000 0000 0000"
+                  required
+                />
+                {binHint && <p className="mt-1 text-xs text-blue-700">Aniqlandi: {binHint}</p>}
+              </div>
+              <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Karta turi</label>
                 <select
                   value={form.type}
@@ -2368,17 +2483,6 @@ export default function Cards() {
                     required
                   />
                 )}
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Karta raqami</label>
-                <input
-                  type="text"
-                  value={form.number}
-                  onChange={(e) => setForm({ ...form, number: e.target.value })}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="8600 0000 0000 0000"
-                  required
-                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Amal qilish muddati</label>
