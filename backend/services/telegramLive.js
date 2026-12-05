@@ -10,11 +10,19 @@ const tg = require('./telegram');
 const live = require('./liveRegistry');
 
 const CHECK_EVERY_MS = 60 * 1000; // akkauntlar ro'yxati va ulanishlarni har daqiqada tekshiradi
-const PING_EVERY_MS = 5 * 60 * 1000; // har 5 daqiqada ulanish tirikligini tekshiradi
+const PING_EVERY_MS = 2 * 60 * 1000; // har 2 daqiqada ulanish tirikligini tekshiradi
 
 let started = false;
 let syncing = null;
+let forcePing = false; // TIMEOUT bo'lganda keyingi tekshiruvda hamma ulanishlar darhol tekshiriladi
 const log = (...a) => console.log('[telegram-live]', ...a);
+
+// Loglarda to'liq ism yozilmaydi: "Murodjon Mahmudov" -> "Murodjon M."
+const mask = (name) => {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'akkaunt';
+  return parts.length === 1 ? parts[0] : `${parts[0]} ${parts[1][0]}.`;
+};
 
 // Akkaunt sozlamalari o'zgardimi (botlar, seans) - o'zgarsa qayta ulanadi
 const signature = (acc) => `${acc.sessionEnc}|${(acc.bots || []).join(',').toLowerCase()}`;
@@ -63,16 +71,16 @@ async function startAccount(acc) {
           .map((n) => String(n).toLowerCase());
         if (names.includes(bot.toLowerCase())) botIds.add(String(ent.id));
       } catch (e) {
-        log(`${acc.name}: @${bot} topilmadi:`, tg.friendly(e));
+        log(`${mask(acc.name)}: @${bot} topilmadi:`, tg.friendly(e));
       }
     }
     await client.getMe(); // Telegram yangi xabarlarni yuborishni boshlashi uchun
-    const entry = { client, botIds, name: acc.name, sig: signature(acc), lastPing: Date.now() };
+    const entry = { client, botIds, name: mask(acc.name), sig: signature(acc), lastPing: Date.now() };
     entry.event = new NewMessage({ incoming: true });
     entry.handler = (ev) => onMessage(acc._id, entry, ev);
     client.addEventHandler(entry.handler, entry.event);
     live.set(id, entry);
-    log(`${acc.name}: real vaqtda tinglanmoqda (${botIds.size} ta bot)`);
+    log(`${entry.name}: real vaqtda tinglanmoqda (${botIds.size} ta bot)`);
   } catch (e) {
     await tg.closeClient(client);
     throw e;
@@ -92,6 +100,8 @@ async function syncLive() {
     await connectDB();
     const accounts = await TgAccount.find({ status: 'active', enabled: true });
     const wanted = new Map(accounts.map((a) => [String(a._id), a]));
+    const pingAll = forcePing;
+    forcePing = false;
 
     // Keraksiz yoki o'zgargan ulanishlarni yopish
     for (const [id, entry] of [...live.entries()]) {
@@ -103,7 +113,7 @@ async function syncLive() {
       const entry = live.get(id);
       if (entry) {
         // Vaqti-vaqti bilan ulanish tirikligini tekshirish
-        if (Date.now() - entry.lastPing > PING_EVERY_MS) {
+        if (pingAll || Date.now() - entry.lastPing > PING_EVERY_MS) {
           try {
             await Promise.race([
               entry.client.getMe(),
@@ -111,7 +121,7 @@ async function syncLive() {
             ]);
             entry.lastPing = Date.now();
           } catch (e) {
-            log(`${acc.name}: ulanish javob bermadi, qayta ulanadi`);
+            log(`${entry.name}: ulanish javob bermadi, qayta ulanadi`);
             await stopAccount(id);
             if (tg.isSessionDead(e)) await markDead(acc, e);
           }
@@ -121,7 +131,7 @@ async function syncLive() {
       try {
         await startAccount(acc);
       } catch (e) {
-        log(`${acc.name}: ulanib bo'lmadi:`, tg.friendly(e));
+        log(`${mask(acc.name)}: ulanib bo'lmadi:`, tg.friendly(e));
         if (tg.isSessionDead(e)) await markDead(acc, e);
       }
     }
@@ -148,6 +158,18 @@ function refreshSoon() {
   if (started) setTimeout(syncLive, 500);
 }
 
-const isRunning = () => started;
+// Telegram ulanishi TIMEOUT bersa: bir necha soniyadan keyin hamma ulanishlarni tekshirib, o'liklarini qayta ochadi
+let timeoutTimer = null;
+function onTimeout() {
+  if (!started || timeoutTimer) return;
+  forcePing = true;
+  timeoutTimer = setTimeout(() => {
+    timeoutTimer = null;
+    syncLive();
+  }, 15000);
+}
 
-module.exports = { startRealtime, refreshSoon, stopAccount, isRunning };
+const isRunning = () => started;
+const liveCount = () => live.size;
+
+module.exports = { startRealtime, refreshSoon, stopAccount, isRunning, onTimeout, liveCount };

@@ -45,7 +45,8 @@ async function openClient(acc) {
     new StringSession(acc.sessionEnc ? decrypt(acc.sessionEnc) : ''),
     Number(acc.apiId),
     apiHashOf(acc),
-    { connectionRetries: 2, requestRetries: 2 }
+    // Tarmoq uzilsa (TIMEOUT) kutubxona o'zi qayta ulanadi
+    { connectionRetries: 5, requestRetries: 3, retryDelay: 2000, autoReconnect: true }
   );
   try { client.setLogLevel('error'); } catch { /* eski versiya */ }
   await client.connect();
