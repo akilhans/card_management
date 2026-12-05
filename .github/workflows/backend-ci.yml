@@ -1,0 +1,28 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", ".github/workflows/backend-ci.yml"]
+  pull_request:
+    paths: ["backend/**"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Syntax check
+        run: |
+          for f in $(git ls-files '*.js'); do node --check "$f" || exit 1; done
+      - name: Modules load
+        run: node -e "['./services/telegram','./services/telegramLive','./services/parse','./services/applyBalances','./routes/auth','./routes/cards','./routes/telegram'].forEach(m=>require(m)); console.log('ok')"
