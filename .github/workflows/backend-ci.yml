@@ -26,3 +26,23 @@ jobs:
           for f in $(git ls-files '*.js'); do node --check "$f" || exit 1; done
       - name: Modules load
         run: node -e "['./services/telegram','./services/telegramLive','./services/parse','./services/applyBalances','./routes/auth','./routes/cards','./routes/telegram'].forEach(m=>require(m)); console.log('ok')"
+      - name: Balance parser self-check
+        run: |
+          cat > /tmp/parse-check.js <<'EOF'
+          const { parseAll, parseAmount } = require(process.cwd() + '/services/parse');
+          const eq = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) { console.error('FAIL', what, JSON.stringify(a), '!=', JSON.stringify(b)); process.exit(1); } };
+          eq(parseAmount('250.901,52'), 250901.52, 'humo');
+          eq(parseAmount('283 022.76 '), 283022.76, 'uzcard');
+          eq(parseAmount("1'188.08"), 1188.08, 'apostrof');
+          eq(parseAmount('1,234.56'), 1234.56, 'comma thousands');
+          eq(parseAmount('290.92.'), 290.92, 'trailing dot');
+          eq(parseAmount('250.901'), 250901, 'dot thousands');
+          eq(parseAmount('12,000'), 12000, 'comma thousands no decimals');
+          eq(parseAll('💳 HUMOCARD *3127\n💰 250.901,52 UZS'), [{ type: 'HUMO', last4: '3127', balance: 250901.52 }], 'humo msg');
+          eq(parseAll('💳 ***2449\n💵 283 022.76 UZS'), [{ type: 'UZCARD', last4: '2449', balance: 283022.76 }], 'uzcard msg');
+          eq(parseAll("💳 Karta: 561468******5183\n💸 290.92 so'm\n💳 Karta: 986012******1111\n💸 10 000,00 so'm"),
+            [{ type: 'UZCARD', last4: '5183', balance: 290.92 }, { type: 'HUMO', last4: '1111', balance: 10000 }], 'uzcard overview');
+          eq(parseAll("🔹 HUMOCARD *8153\n💵 1'188.08 UZS"), [{ type: 'HUMO', last4: '8153', balance: 1188.08 }], 'humo overview');
+          console.log('parse ok');
+          EOF
+          node /tmp/parse-check.js
