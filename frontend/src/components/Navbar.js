@@ -28,6 +28,7 @@ export default function Navbar() {
             <Link to="/superadmin/admins" className={`px-3 py-2 rounded text-sm font-medium transition-colors ${isActive('/superadmin/admins')}`}>Adminlar</Link>
             <Link to="/superadmin/settings" className={`px-3 py-2 rounded text-sm font-medium transition-colors ${isActive('/superadmin/settings')}`}>Sozlamalar</Link>
             <Link to="/superadmin/telegram" className={`px-3 py-2 rounded text-sm font-medium transition-colors ${isActive('/superadmin/telegram')}`}>Telegram</Link>
+            <Link to="/superadmin/problems" className={`px-3 py-2 rounded text-sm font-medium transition-colors ${isActive('/superadmin/problems')}`}>Muammolar</Link>
           </>
         )}
 
