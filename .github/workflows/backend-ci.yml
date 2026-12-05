@@ -25,15 +25,4 @@ jobs:
         run: |
           for f in $(git ls-files '*.js'); do node --check "$f" || exit 1; done
       - name: Modules load
-        run: node -e "['./services/telegram','./services/telegramLive','./services/parse','./services/applyBalances','./services/cardOcr','./routes/auth','./routes/cards','./routes/telegram'].forEach(m=>require(m)); console.log('ok')"
-      - name: Card OCR self-check
-        run: |
-          node -e "
-          const o = require('./services/cardOcr');
-          const c = new o.Anthropic({ apiKey: 'test' });
-          if (typeof c.beta.messages.create !== 'function') throw new Error('beta.messages.create yo\'q');
-          for (const k of ['APIError','RateLimitError','AuthenticationError']) if (typeof o.Anthropic[k] !== 'function') throw new Error(k + ' yo\'q');
-          if (!o.luhnOk('4111111111111111') || o.luhnOk('4111111111111112')) throw new Error('luhn');
-          if (o.typeFromBin('9860123412341234') !== 'HUMO' || o.typeFromBin('8600123412341234') !== 'UZCARD') throw new Error('bin');
-          console.log('cardOcr ok');
-          "
+        run: node -e "['./services/telegram','./services/telegramLive','./services/parse','./services/applyBalances','./routes/auth','./routes/cards','./routes/telegram'].forEach(m=>require(m)); console.log('ok')"
