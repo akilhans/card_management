@@ -54,7 +54,7 @@ export default function Login() {
     <div className="min-h-screen bg-gray-100 flex items-center justify-center">
       <div className="bg-white p-8 rounded-xl shadow-lg w-full max-w-sm">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-bold text-gray-900">Karta Boshqaruvi 123</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Card Management</h1>
           <p className="text-sm text-gray-500 mt-1">Hisobingizga kiring</p>
         </div>
 
