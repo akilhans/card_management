@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../../api/axios';
 import BalanceCell from '../../components/BalanceCell';
 import { UZ_BANKS } from '../../banks';
@@ -44,39 +44,6 @@ const formatExpiry = (val) => {
   if (digits.length <= 2) return digits;
   return digits.slice(0, 2) + '/' + digits.slice(2, 4);
 };
-
-// Karta rasmini kichraytirib JPEG base64 ga aylantiradi (EXIF ma'lumotlari ham tushib qoladi)
-const imageToBase64 = (file) =>
-  new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', 0.92).split(',')[1]);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Rasmni ochib bo‘lmadi'));
-    };
-    img.src = url;
-  });
-
-// Rasmdan o'qilgan bank nomini ro'yxatdagi bankka moslaydi
-const matchBank = (name) => {
-  if (!name) return '';
-  if (UZ_BANKS.includes(name)) return name;
-  const norm = (s) => String(s).toLowerCase().replace(/bank[i]?|[^a-z0-9]/g, '');
-  const n = norm(name);
-  if (!n) return '';
-  return UZ_BANKS.find((b) => norm(b) === n) || UZ_BANKS.find((b) => norm(b).includes(n) || n.includes(norm(b))) || '';
-};
-
-const SCAN_FIELDS = ['type', 'bankName', 'number', 'expiryDate', 'cardHolderName'];
 
 const formatOwnerKey = (card) => {
   const name = card.cardHolderName ? String(card.cardHolderName).trim() : 'No name';
@@ -215,11 +182,6 @@ export default function Cards() {
   const [amounts, setAmounts] = useState({});
   const [copied, setCopied] = useState(null);
   const [bankCustom, setBankCustom] = useState(false); // ro'yxatda yo'q bank qo'lda yoziladimi
-  // Rasmdan karta qo'shish: navbat (bir nechta rasm yoki bir rasmda bir nechta karta)
-  const fileInputRef = useRef(null);
-  const scanRef = useRef({ session: 0, active: false, queue: [], current: null, total: 0, index: 0, added: 0, skipped: 0, reading: 0, failed: 0 });
-  const [scan, setScan] = useState(null);
-  const [autoFilled, setAutoFilled] = useState({}); // maydon -> 'ok' | 'warn'
   const [takenDateFilter, setTakenDateFilter] = useState('all');
   const [takenCustomDateFrom, setTakenCustomDateFrom] = useState('');
   const [takenCustomDateTo, setTakenCustomDateTo] = useState('');
@@ -538,142 +500,7 @@ export default function Cards() {
     setSelectedTypeTab('ALL');
   };
 
-  // ---- Rasmdan karta qo'shish ----
-  const syncScan = () => {
-    const st = scanRef.current;
-    setScan(
-      st.active
-        ? { total: st.total, index: st.index, added: st.added, skipped: st.skipped, reading: st.reading, failed: st.failed, current: st.current }
-        : null
-    );
-  };
-
-  const resetScan = () => {
-    const st = scanRef.current;
-    st.session += 1;
-    Object.assign(st, { active: false, queue: [], current: null, total: 0, index: 0, added: 0, skipped: 0, reading: 0, failed: 0, lastError: '' });
-    setAutoFilled({});
-    setScan(null);
-  };
-
-  // O'qilgan kartani formaga qo'yadi. Telefon, bo'lim, admin o'zgarmaydi.
-  const applyScanned = (card) => {
-    const bank = matchBank(card.bankName);
-    const marks = {};
-    SCAN_FIELDS.forEach((f) => {
-      if (card[f]) marks[f] = (card.uncertain || []).includes(f) ? 'warn' : 'ok';
-    });
-    if (!card.luhnOk) marks.number = 'warn';
-    setForm((prev) => ({
-      ...prev,
-      type: card.type || prev.type,
-      bankName: bank || card.bankName || prev.bankName,
-      number: card.number || '',
-      expiryDate: card.expiryDate || '',
-      cardHolderName: card.cardHolderName || prev.cardHolderName,
-    }));
-    if (bank) setBankCustom(false);
-    else if (card.bankName) setBankCustom(true);
-    setAutoFilled(marks);
-    if (card.existsOwner) {
-      setError(
-        `Bu karta bazada allaqachon bor (${card.existsOwner.cardHolderName || 'egasi noma’lum'}). Qayta qo‘shmaslik uchun “O‘tkazib yuborish”ni bosing.`
-      );
-    } else if (!card.luhnOk) {
-      setError('Karta raqami tekshiruvdan o‘tmadi — rasmga qarab raqamni tekshirib, to‘g‘rilang.');
-    } else {
-      setError('');
-    }
-  };
-
-  // Navbatdagi kartani ochadi; navbat tugasa yakun xabarini ko'rsatadi
-  const nextScanned = () => {
-    const st = scanRef.current;
-    st.current = null;
-    if (st.queue.length) {
-      st.current = st.queue.shift();
-      st.index += 1;
-      setForm((prev) => ({ ...prev, number: '', expiryDate: '' }));
-      applyScanned(st.current);
-    } else if (st.reading === 0) {
-      const summary = `${st.total} tadan ${st.added} ta karta qo‘shildi${st.skipped ? `, ${st.skipped} tasi o‘tkazib yuborildi` : ''}${st.failed ? `, ${st.failed} ta rasm o‘qilmadi` : ''}.`;
-      const hadCards = st.total > 0;
-      const lastError = st.lastError;
-      resetScan();
-      if (hadCards) {
-        setShowModal(false);
-        window.alert(summary);
-      } else {
-        setError(lastError || 'Rasmda karta topilmadi. Kartaning old tomonini aniqroq rasmga oling.');
-      }
-      return;
-    } else {
-      setForm((prev) => ({ ...prev, number: '', expiryDate: '' }));
-      setAutoFilled({});
-    }
-    syncScan();
-  };
-
-  const handleScanFiles = async (e) => {
-    const files = Array.from(e.target.files || []).slice(0, 20);
-    e.target.value = '';
-    if (!files.length) return;
-    const st = scanRef.current;
-    if (!st.active) {
-      st.session += 1;
-      Object.assign(st, { active: true, queue: [], current: null, total: 0, index: 0, added: 0, skipped: 0, reading: 0, failed: 0 });
-    }
-    const session = st.session;
-    st.reading += files.length;
-    setError('');
-    syncScan();
-    let i = 0;
-    const worker = async () => {
-      while (i < files.length) {
-        const file = files[i];
-        i += 1;
-        let cards = [];
-        try {
-          const image = await imageToBase64(file);
-          const { data } = await api.post('/cards/scan', { image, mediaType: 'image/jpeg', banks: UZ_BANKS });
-          cards = data.cards || [];
-          if (st.session !== session) return;
-          if (!cards.length) st.failed += 1;
-        } catch (err) {
-          if (st.session !== session) return;
-          st.failed += 1;
-          st.lastError = err.response?.data?.message || err.message || 'Rasmni o‘qib bo‘lmadi';
-          setError(st.lastError);
-        }
-        st.reading -= 1;
-        st.queue.push(...cards);
-        st.total += cards.length;
-        if (!st.current) nextScanned();
-        else syncScan();
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(3, files.length) }, worker));
-  };
-
-  // Admin maydonni o'zi o'zgartirsa, belgi olib tashlanadi
-  const unmark = (field) => {
-    if (autoFilled[field]) setAutoFilled({ ...autoFilled, [field]: undefined });
-  };
-  // Rasmdan to'ldirilgan maydon ko'k, shubhali maydon sariq bo'ladi
-  const fieldCls = (field, base) => {
-    const m = autoFilled[field];
-    if (!m) return base;
-    const color = m === 'warn' ? 'border-yellow-400 bg-yellow-50' : 'border-blue-300 bg-blue-50';
-    return base.replace('border-gray-300', color).replace(' bg-white', '');
-  };
-
-  const closeModal = () => {
-    resetScan();
-    setShowModal(false);
-  };
-
   const handleOpenCreate = () => {
-    resetScan();
     setEditing(null);
     setForm({
       ...emptyForm,
@@ -685,7 +512,6 @@ export default function Cards() {
   };
 
   const handleOpenEdit = (card) => {
-    resetScan();
     setEditing(card);
     setForm({
       assignedAdmin: card.assignedAdmin?._id || card.assignedAdmin || '',
@@ -716,13 +542,6 @@ export default function Cards() {
         await api.put(`/cards/${editing._id}`, payload);
       } else {
         await api.post('/cards', payload);
-        // Rasmdan qo'shilayotgan bo'lsa, oyna yopilmaydi - navbatdagi karta ochiladi
-        if (scanRef.current.active) {
-          if (scanRef.current.current) scanRef.current.added += 1;
-          fetchCards();
-          nextScanned();
-          return;
-        }
       }
       setShowModal(false);
       setSelectedGroupKey(null);
@@ -2443,33 +2262,6 @@ export default function Cards() {
             {error && (
               <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>
             )}
-            {!editing && (
-              <div className="mb-4">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handleScanFiles}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current && fileInputRef.current.click()}
-                  className="w-full px-4 py-2 border border-blue-300 text-blue-700 rounded-lg text-sm font-medium hover:bg-blue-50 transition-colors"
-                >
-                  Kartani rasmga olish / rasm yuklash
-                </button>
-                {scan && (
-                  <p className="text-xs text-gray-500 mt-2">
-                    {scan.current ? `Karta ${scan.index} / ${scan.total}` : 'Rasm o‘qilmoqda...'}
-                    {scan.reading > 0 && scan.current ? ` · yana ${scan.reading} ta rasm o‘qilmoqda...` : ''}
-                    {scan.added > 0 ? ` · ${scan.added} ta qo‘shildi` : ''}
-                    {scan.current && Object.values(autoFilled).includes('warn') ? ' · sariq maydonlarni tekshiring' : ''}
-                  </p>
-                )}
-              </div>
-            )}
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Bo'lim (Department)</label>
@@ -2529,11 +2321,8 @@ export default function Cards() {
                 <label className="block text-sm font-medium text-gray-700 mb-1">Karta turi</label>
                 <select
                   value={form.type}
-                  onChange={(e) => {
-                    unmark('type');
-                    setForm({ ...form, type: e.target.value });
-                  }}
-                  className={fieldCls('type', 'w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500')}
+                  onChange={(e) => setForm({ ...form, type: e.target.value })}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <option value="HUMO">HUMO</option>
                   <option value="UZCARD">UZCARD</option>
@@ -2550,7 +2339,6 @@ export default function Cards() {
                 <select
                   value={bankCustom ? OTHER_BANK : form.bankName}
                   onChange={(e) => {
-                    unmark('bankName');
                     if (e.target.value === OTHER_BANK) {
                       setBankCustom(true);
                       setForm({ ...form, bankName: '' });
@@ -2559,7 +2347,7 @@ export default function Cards() {
                       setForm({ ...form, bankName: e.target.value });
                     }
                   }}
-                  className={fieldCls('bankName', 'w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500')}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   required={!bankCustom}
                 >
                   <option value="">Bankni tanlang...</option>
@@ -2574,11 +2362,8 @@ export default function Cards() {
                   <input
                     type="text"
                     value={form.bankName}
-                    onChange={(e) => {
-                      unmark('bankName');
-                      setForm({ ...form, bankName: e.target.value });
-                    }}
-                    className={fieldCls('bankName', 'w-full mt-2 border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500')}
+                    onChange={(e) => setForm({ ...form, bankName: e.target.value })}
+                    className="w-full mt-2 border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
                     placeholder="Bank nomini yozing"
                     required
                   />
@@ -2589,11 +2374,8 @@ export default function Cards() {
                 <input
                   type="text"
                   value={form.number}
-                  onChange={(e) => {
-                    unmark('number');
-                    setForm({ ...form, number: e.target.value });
-                  }}
-                  className={fieldCls('number', 'w-full border border-gray-300 rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500')}
+                  onChange={(e) => setForm({ ...form, number: e.target.value })}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
                   placeholder="8600 0000 0000 0000"
                   required
                 />
@@ -2603,11 +2385,8 @@ export default function Cards() {
                 <input
                   type="text"
                   value={form.expiryDate}
-                  onChange={(e) => {
-                    unmark('expiryDate');
-                    setForm({ ...form, expiryDate: formatExpiry(e.target.value) });
-                  }}
-                  className={fieldCls('expiryDate', 'w-full border border-gray-300 rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500')}
+                  onChange={(e) => setForm({ ...form, expiryDate: formatExpiry(e.target.value) })}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"
                   placeholder="OO/YY"
                   maxLength={5}
                   required
@@ -2618,11 +2397,8 @@ export default function Cards() {
                 <input
                   type="text"
                   value={form.cardHolderName}
-                  onChange={(e) => {
-                    unmark('cardHolderName');
-                    setForm({ ...form, cardHolderName: e.target.value });
-                  }}
-                  className={fieldCls('cardHolderName', 'w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500')}
+                  onChange={(e) => setForm({ ...form, cardHolderName: e.target.value })}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   placeholder="Familiya Ism Sharif"
                   required
                 />
@@ -2641,24 +2417,11 @@ export default function Cards() {
               <div className="flex gap-3 justify-end pt-2">
                 <button
                   type="button"
-                  onClick={closeModal}
+                  onClick={() => setShowModal(false)}
                   className="px-4 py-2 border border-gray-300 rounded-lg text-sm hover:bg-gray-50 transition-colors"
                 >
                   Bekor qilish
                 </button>
-                {!editing && scan && scan.current && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      scanRef.current.skipped += 1;
-                      setError('');
-                      nextScanned();
-                    }}
-                    className="px-4 py-2 border border-gray-300 rounded-lg text-sm hover:bg-gray-50 transition-colors"
-                  >
-                    O‘tkazib yuborish
-                  </button>
-                )}
                 <button
                   type="submit"
                   className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
