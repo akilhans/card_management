@@ -72,6 +72,7 @@ app.use("/api/settings", require("./routes/settings"));
 app.use("/api/balances", require("./routes/balances"));
 app.use("/api/cron", require("./routes/cron"));
 app.use("/api/telegram", require("./routes/telegram"));
+app.use("/api/problems", require("./routes/problems"));
 
 const CRON_TIMEZONE = process.env.CRON_TIMEZONE || "Asia/Tashkent";
 
