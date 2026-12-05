@@ -19,6 +19,9 @@ const cardSchema = new mongoose.Schema({
   balance: { type: Number, default: null },
   balanceMessageAt: { type: Date, default: null },
   balanceUpdatedAt: { type: Date, default: null },
+  // Bank tomonidan bloklangan karta: adminlarga ko'rsatilmaydi va olinmaydi
+  blocked: { type: Boolean, default: false },
+  blockedAt: { type: Date, default: null },
 }, { timestamps: true });
 
 module.exports = mongoose.model('Card', cardSchema);
