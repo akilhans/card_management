@@ -7,6 +7,7 @@ import Admins from './pages/superadmin/Admins';
 import Cards from './pages/superadmin/Cards';
 import Settings from './pages/superadmin/Settings';
 import Telegram from './pages/superadmin/Telegram';
+import Problems from './pages/superadmin/Problems';
 import AdminCardsPage from './pages/admin/AdminCardsPage';
 
 const ProtectedRoute = ({ children, role }) => {
@@ -54,6 +55,9 @@ function AppRoutes() {
           } />
           <Route path="/superadmin/telegram" element={
             <ProtectedRoute role="super_admin"><Telegram /></ProtectedRoute>
+          } />
+          <Route path="/superadmin/problems" element={
+            <ProtectedRoute role="super_admin"><Problems /></ProtectedRoute>
           } />
 
           <Route path="/admin/cards" element={
