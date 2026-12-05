@@ -98,6 +98,8 @@ if (process.env.VERCEL !== "1") {
   const tgEvery = Math.max(1, Number(process.env.TG_EVERY_MINUTES) || (realtime ? 30 : 10));
   const { readAllAccounts } = require("./services/telegram");
   cron.schedule(`*/${tgEvery} * * * *`, async () => {
+    // Deploy paytida eski server hali ishlayotgan bo'lishi mumkin - birinchi daqiqada Telegramga ulanmaymiz
+    if (process.uptime() < 60) return;
     try {
       await connectDB();
       const r = await readAllAccounts();
@@ -135,8 +137,30 @@ app.get("/health", (req, res) => {
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
+// Railway yangi versiyani ishga tushirganda eski serverga SIGTERM yuboradi.
+// Telegram ulanishlarini toza yopamiz, shunda yangi server bilan bir vaqtda ulanib qolmaydi.
+let shuttingDown = false;
+const shutdown = async (signal) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[server] ${signal}: to'xtatilmoqda`);
+  const force = setTimeout(() => process.exit(0), 8000);
+  try {
+    server.close();
+    const n = await require("./services/telegramLive").stopAll();
+    console.log(`[server] ${n} ta Telegram ulanishi yopildi`);
+    await mongoose.connection.close().catch(() => {});
+  } catch (e) {
+    console.warn("[server] to'xtatishda xato:", e.message);
+  }
+  clearTimeout(force);
+  process.exit(0);
+};
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
 
 module.exports = app;
