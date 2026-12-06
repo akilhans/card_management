@@ -50,3 +50,26 @@ BANK_NAMES.forEach((name) => {
 });
 
 export const UZ_BANKS = Array.from(unique.values()).sort((a, b) => a.localeCompare(b, 'uz'));
+
+// Bank nomini solishtirish uchun kalit: "Hamkor Bank", "hamkorbank", "HAMKOR" -> "hamkor"
+const bankKey = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .replace(/\(.*?\)/g, '')
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/banki?$/, '');
+
+// Har xil yozilgan bank nomini ro'yxatdagi nomga moslaydi (topilmasa null)
+export const matchBank = (name) => {
+  const key = bankKey(name);
+  if (!key) return null;
+  const abbr = String(name).toLowerCase().replace(/[^a-z]/g, '');
+  return (
+    UZ_BANKS.find((b) => bankKey(b) === key) ||
+    UZ_BANKS.find((b) => {
+      const m = b.match(/\(([^)]+)\)/);
+      return m && m[1].toLowerCase() === abbr;
+    }) ||
+    null
+  );
+};
