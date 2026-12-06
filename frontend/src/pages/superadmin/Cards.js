@@ -847,7 +847,7 @@ export default function Cards() {
               : 'border-transparent text-gray-600 hover:text-gray-800'
           }`}
         >
-          Puli bor ({moneyCards.length})
+          Puli bor kartalar ({moneyCards.length})
         </button>
         <div
           className="ml-auto px-4 py-3 text-sm text-gray-600 whitespace-nowrap"
