@@ -4,6 +4,7 @@ import BalanceCell from '../../components/BalanceCell';
 import { UZ_BANKS } from '../../banks';
 
 const OTHER_BANK = '__boshqa__';
+const MIN_MONEY = 200000; // "Puli bor" bo'limi uchun eng kam balans
 
 // Karta raqamining boshidan turini aniqlash
 const detectCardType = (digits) => {
@@ -432,6 +433,15 @@ export default function Cards() {
     return departmentFilteredCards.filter((c) => !c.taken && !c.blocked && c.status === 'ACTIVE').length;
   }, [departmentFilteredCards]);
 
+  // "Puli bor": balansi MIN_MONEY dan ko'p kartalar, eng ko'p puli borlari birinchi
+  const moneyCards = useMemo(
+    () =>
+      cards
+        .filter((c) => c.balance !== null && c.balance !== undefined && Number(c.balance) >= MIN_MONEY)
+        .sort((a, b) => Number(b.balance) - Number(a.balance)),
+    [cards]
+  );
+
   const limitCardsCount = useMemo(() => {
     return departmentFilteredCards.filter((c) => c.status === 'LIMIT_REACHED').length;
   }, [departmentFilteredCards]);
@@ -826,6 +836,16 @@ export default function Cards() {
           }`}
         >
           Olingan kartalar ({takenCards.length})
+        </button>
+        <button
+          onClick={() => { setView('money'); handleBackToOwners(); setSearchQuery(''); }}
+          className={`px-4 py-3 font-medium border-b-2 transition-colors ${
+            view === 'money'
+              ? 'border-emerald-600 text-emerald-600'
+              : 'border-transparent text-gray-600 hover:text-gray-800'
+          }`}
+        >
+          Puli bor ({moneyCards.length})
         </button>
         <div
           className="ml-auto px-4 py-3 text-sm text-gray-600 whitespace-nowrap"
@@ -2159,6 +2179,82 @@ export default function Cards() {
       )}
 
       {/* 3. OLINGAN KARTALAR SECTION */}
+      {view === 'money' && (
+        <div className="bg-white rounded-xl shadow overflow-x-auto mb-6">
+          <div className="px-4 py-3 text-sm text-gray-600 border-b border-gray-100">
+            Balansi {MIN_MONEY.toLocaleString('ru-RU')} so'mdan ko'p kartalar, eng ko'p puli borlari birinchi
+          </div>
+          <table className="w-full text-sm">
+            <thead className="bg-gray-50 border-b">
+              <tr>
+                <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">#</th>
+                <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Bank</th>
+                <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Karta raqami</th>
+                <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Egasi</th>
+                <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Turi</th>
+                <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Balans</th>
+                <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Admin</th>
+                <th className="text-left px-3 py-3 text-xs font-semibold text-gray-500 uppercase">Holat</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {moneyCards.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-3 py-10 text-center text-gray-400 text-sm">
+                    Balansi {MIN_MONEY.toLocaleString('ru-RU')} so'mdan ko'p karta yo'q.
+                  </td>
+                </tr>
+              ) : (
+                moneyCards.map((card, index) => (
+                  <tr key={card._id} className="hover:bg-gray-50">
+                    <td className="px-3 py-3 text-gray-400">{index + 1}</td>
+                    <td className="px-3 py-3 text-gray-900 font-bold">{card.bankName || 'Bank kiritilmagan'}</td>
+                    <td className="px-3 py-3 font-mono text-gray-800 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
+                        <span>{formatCardNumber(card.number)}</span>
+                        <button
+                          onClick={() => handleCopy(card.number, card._id)}
+                          className="text-xs text-gray-500 hover:text-gray-700"
+                          title="Karta raqamini nusxalash"
+                        >
+                          {copied === card._id ? '✓' : '📋'}
+                        </button>
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-gray-700">{card.cardHolderName}</td>
+                    <td className="px-3 py-3">
+                      <span className={`px-2 py-0.5 rounded text-xs font-semibold ${getTypeBadgeClass(card.type)}`}>
+                        {card.type}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap"><BalanceCell card={card} /></td>
+                    <td className="px-3 py-3 text-indigo-700">{card.assignedAdmin?.username || 'Tayinlanmagan'}</td>
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <span className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                        card.taken
+                          ? 'bg-indigo-100 text-indigo-700'
+                          : card.status === 'ACTIVE'
+                          ? 'bg-green-100 text-green-700'
+                          : 'bg-red-100 text-red-700'
+                      }`}>
+                        {card.taken
+                          ? `Olingan (${card.takenBy?.username || 'Admin'})`
+                          : card.status === 'ACTIVE'
+                          ? 'Faol'
+                          : 'Limit yetdi'}
+                      </span>
+                      {card.blocked && (
+                        <span className="ml-1 px-2 py-0.5 rounded text-xs font-semibold bg-gray-800 text-white">Bloklangan</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {view === 'taken' && (
         <>
           <div className="bg-white rounded-xl shadow p-4 mb-6">
@@ -2366,6 +2462,8 @@ export default function Cards() {
               <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg mb-4 text-sm">{error}</div>
             )}
             <form onSubmit={handleSubmit} className="space-y-4">
+              {/* Bo'lim va admin faqat tahrirlashda ko'rinadi, karta qo'shishda kerak emas */}
+              {editing && (<>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Bo'lim (Department)</label>
                 <select
@@ -2393,6 +2491,7 @@ export default function Cards() {
                   ))}
                 </select>
               </div>
+              </>)}
 
               {!editing && fullOwnerGroups.length > 0 && (
                 <div>
