@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import api from '../../api/axios';
 import BalanceCell from '../../components/BalanceCell';
-import { UZ_BANKS } from '../../banks';
+import { UZ_BANKS, matchBank } from '../../banks';
 
 const OTHER_BANK = '__boshqa__';
 const MIN_MONEY = 200000; // "Puli bor" bo'limi uchun eng kam balans
@@ -550,7 +550,9 @@ export default function Cards() {
     binTimer.current = setTimeout(async () => {
       try {
         const res = await api.get('/cards/bin', { params: { number: digits.slice(0, 8) } });
-        const { bankName, type: learnedType } = res.data || {};
+        const { bankName: rawBank, type: learnedType } = res.data || {};
+        // "Hamkor Bank" kabi yozilgan nom ro'yxatdagi "Hamkorbank" ga moslanadi
+        const bankName = rawBank ? matchBank(rawBank) || rawBank : null;
         const finalType = type || learnedType || null;
         if (bankName) {
           // Bank qo'lda tanlangan bo'lsa, o'zgartirilmaydi
@@ -579,12 +581,12 @@ export default function Cards() {
       type: card.type,
       number: card.number,
       expiryDate: card.expiryDate || '',
-      bankName: card.bankName || '',
+      bankName: matchBank(card.bankName) || card.bankName || '',
       cardHolderName: card.cardHolderName || '',
       cardHolderPhone: formatPhone(card.cardHolderPhone || ''),
     });
     // Bank ro'yxatda bo'lmasa, qo'lda yozish maydoni ochiladi
-    setBankCustom(Boolean(card.bankName) && !UZ_BANKS.includes(card.bankName));
+    setBankCustom(Boolean(card.bankName) && !matchBank(card.bankName));
     setBinHint('');
     autoBank.current = '';
     setError('');
