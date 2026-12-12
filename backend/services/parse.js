@@ -26,6 +26,11 @@ function parseAmount(s) {
   return Number.isFinite(n) ? n : null;
 }
 
+// Bot o'zbek (lotin) yoki rus tilida yozishi mumkin: HUMO/ХУМО, UZCARD/УЗКАРД, Karta/Карта
+const TYPE_WORD = 'HUMO|UZCARD|ХУМО|УЗКАРД';
+const normType = (w) => (/^(HUMO|ХУМО)/i.test(w) ? 'HUMO' : 'UZCARD');
+const CARD_LABEL = /💳\s*(?:Karta|Карта|Card)\s*:/i;
+
 // Karta boshidagi raqamlardan turini aniqlaydi
 const typeFromPrefix = (p) => {
   const d = String(p || '');
@@ -52,8 +57,8 @@ function parseSingle(text) {
   const last4 = l4[2];
 
   let type = null;
-  const t = cardLine.match(/HUMO|UZCARD/i);
-  if (t) type = t[0].toUpperCase();
+  const t = cardLine.match(new RegExp(TYPE_WORD, 'i'));
+  if (t) type = normType(t[0]);
   else type = typeFromPrefix(l4[1]) || (marker === '💵' ? 'UZCARD' : null);
 
   return [{ type, last4, balance }];
@@ -62,7 +67,7 @@ function parseSingle(text) {
 // UZCARD "balans" javobi: ko'p karta bitta xabarda
 function parseUzcardOverview(text) {
   const out = [];
-  const blocks = text.split(/💳\s*Karta:/i).slice(1);
+  const blocks = text.split(CARD_LABEL).slice(1);
   for (const b of blocks) {
     const c = b.match(/(\d*)[*•]+(\d{4})/); // karta boshi (bo'lsa) faqat turini aniqlash uchun
     const raw = amountAfter('💸', b);
@@ -79,12 +84,12 @@ function parseHumoOverview(text) {
   const out = [];
   const blocks = text.split('🔹').slice(1);
   for (const b of blocks) {
-    const c = b.match(/(HUMO|UZCARD)[A-Z]*\s*\*+\s*(\d{4})/i);
+    const c = b.match(new RegExp(`(${TYPE_WORD})[A-ZА-Я]*\\s*\\*+\\s*(\\d{4})`, 'i'));
     const raw = amountAfter('💵', b);
     if (!c || raw === null) continue;
     const balance = parseAmount(raw);
     if (balance === null) continue;
-    out.push({ type: c[1].toUpperCase(), last4: c[2], balance });
+    out.push({ type: normType(c[1]), last4: c[2], balance });
   }
   return out;
 }
@@ -92,7 +97,7 @@ function parseHumoOverview(text) {
 // Xabardagi hamma balanslar ro'yxati
 function parseAll(text) {
   if (!text) return [];
-  if (/💳\s*Karta:/i.test(text)) return parseUzcardOverview(text);
+  if (CARD_LABEL.test(text)) return parseUzcardOverview(text);
   if (text.includes('🔹')) {
     const r = parseHumoOverview(text);
     if (r.length) return r;
