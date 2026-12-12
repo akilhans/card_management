@@ -43,6 +43,11 @@ jobs:
           eq(parseAll("💳 Karta: 561468******5183\n💸 290.92 so'm\n💳 Karta: 986012******1111\n💸 10 000,00 so'm"),
             [{ type: 'UZCARD', last4: '5183', balance: 290.92 }, { type: 'HUMO', last4: '1111', balance: 10000 }], 'uzcard overview');
           eq(parseAll("🔹 HUMOCARD *8153\n💵 1'188.08 UZS"), [{ type: 'HUMO', last4: '8153', balance: 1188.08 }], 'humo overview');
+          eq(parseAll("💳 Карта: 561468******5183\n💸 290.92 сум\n💳 Карта: 986012******1111\n💸 10 000,00 сум"),
+            [{ type: 'UZCARD', last4: '5183', balance: 290.92 }, { type: 'HUMO', last4: '1111', balance: 10000 }], 'uzcard overview ru');
+          eq(parseAll('💳 ХУМОКАРД *3127\n💰 250.901,52 сум'), [{ type: 'HUMO', last4: '3127', balance: 250901.52 }], 'humo msg ru');
+          eq(parseAll('🔹 ХУМОКАРД *8153\n💵 1 188,08 сум'), [{ type: 'HUMO', last4: '8153', balance: 1188.08 }], 'humo overview ru');
+          eq(parseAll('💳 УЗКАРД ***2449\n💵 283 022.76 сум'), [{ type: 'UZCARD', last4: '2449', balance: 283022.76 }], 'uzcard msg ru');
           console.log('parse ok');
           EOF
           node /tmp/parse-check.js
