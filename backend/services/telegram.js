@@ -150,13 +150,16 @@ async function readBot(client, username, limit) {
     throw new Error(`@${username}: nomi mos kelmadi, o'tkazib yuborildi`);
   }
   const found = new Map();
+  const lastTx = new Map(); // har karta uchun eng yangi o'tkazma xabari sanasi (xabarsiz tushumni ajratish uchun)
   for await (const m of client.iterMessages(entity, { limit })) { // eng yangisidan boshlanadi
+    const messageDate = new Date(m.date * 1000).toISOString();
     for (const p of parseAll(m.message)) {
       const key = `${p.type || '?'}:${p.last4}`;
-      if (!found.has(key)) found.set(key, { ...p, messageDate: new Date(m.date * 1000).toISOString() });
+      if (!found.has(key)) found.set(key, { ...p, messageDate });
+      if (p.kind === 'tx' && !lastTx.has(key)) lastTx.set(key, messageDate);
     }
   }
-  return [...found.values()];
+  return [...found.entries()].map(([key, it]) => (lastTx.has(key) ? { ...it, prevTxAt: lastTx.get(key) } : it));
 }
 
 // Bitta akkauntning hamma botlarini o'qib, balanslarni saytga yozadi
@@ -174,7 +177,10 @@ async function readAccount(acc) {
         for (const it of await readBot(client, bot, limit)) {
           const key = `${it.type || '?'}:${it.last4}`;
           const prev = newest.get(key);
-          if (!prev || prev.messageDate < it.messageDate) newest.set(key, it);
+          // Bir necha botda: eng yangi xabar olinadi, oxirgi o'tkazma sanasi esa hammasidan eng yangisi
+          const prevTxAt = [prev && prev.prevTxAt, it.prevTxAt].filter(Boolean).sort().pop();
+          const next = !prev || prev.messageDate < it.messageDate ? it : prev;
+          newest.set(key, prevTxAt ? { ...next, prevTxAt } : next);
         }
       } catch (e) {
         if (isSessionDead(e)) throw e;
@@ -183,7 +189,19 @@ async function readAccount(acc) {
     }
     const items = [...newest.values()];
     result.found = items.length;
-    if (items.length) Object.assign(result, await applyBalances(items, { ownerPhone: acc.phone }));
+    if (items.length) {
+      // Yuborish keyinroq bo'ladi: vaqtinchalik ulanish yopilib qolsa ham, doimiy ulanishlardan yuboriladi
+      const sendVia = shared && client === shared.client ? client : null;
+      Object.assign(
+        result,
+        await applyBalances(items, {
+          ownerPhone: acc.phone,
+          accountName: String(acc.name || '').trim().split(/\s+/)[0],
+          accountId: acc._id,
+          onReceipts: (list) => require('./alerts').sendReceipts(list, sendVia),
+        })
+      );
+    }
     acc.lastError = result.botErrors.join('; ');
   } catch (e) {
     acc.lastError = friendly(e);

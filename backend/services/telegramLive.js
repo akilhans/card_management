@@ -6,6 +6,7 @@ const connectDB = require('../config/db');
 const TgAccount = require('../models/TgAccount');
 const { parseAll } = require('./parse');
 const { applyBalances } = require('./applyBalances');
+const { sendReceipts } = require('./alerts');
 const tg = require('./telegram');
 const live = require('./liveRegistry');
 
@@ -46,7 +47,12 @@ async function onMessage(accId, entry, event) {
     const items = parseAll(m.message).map((p) => ({ ...p, messageDate }));
     if (!items.length) return; // balansi yo'q xabar
     await connectDB();
-    const r = await applyBalances(items, { ownerPhone: entry.phone });
+    const r = await applyBalances(items, {
+      ownerPhone: entry.phone,
+      accountName: entry.name,
+      accountId: accId,
+      onReceipts: (list) => sendReceipts(list, entry.client),
+    });
     await TgAccount.updateOne(
       { _id: accId },
       { $set: { lastLiveAt: new Date() }, $inc: { liveUpdates: r.updated } }
@@ -55,6 +61,7 @@ async function onMessage(accId, entry, event) {
     const why = [
       r.unmatched.length ? `saytda topilmadi: ${r.unmatched.join(', ')}` : '',
       r.ambiguous.length ? `oxirgi 4 raqami bir xil kartalar: ${r.ambiguous.join(', ')}` : '',
+      r.unannounced ? `${r.unannounced} ta xabarsiz tushum` : '',
     ].filter(Boolean).join('; ');
     log(`${entry.name}: yangi xabar, ${items.length} ta balans, ${r.updated} ta karta yangilandi${why ? ` (${why})` : ''}`);
   } catch (e) {

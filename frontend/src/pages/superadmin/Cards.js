@@ -196,6 +196,7 @@ export default function Cards() {
   const [bankCustom, setBankCustom] = useState(false); // ro'yxatda yo'q bank qo'lda yoziladimi
   const [binHint, setBinHint] = useState(''); // karta raqamidan aniqlangan tur va bank
   const binTimer = useRef(null);
+  const binReq = useRef(0); // oxirgi bank so'rovining raqami
   const autoBank = useRef(''); // avtomatik qo'yilgan bank (qo'lda tanlangan bo'lsa, ustidan yozilmaydi)
   const [takenDateFilter, setTakenDateFilter] = useState('all');
   const [takenCustomDateFrom, setTakenCustomDateFrom] = useState('');
@@ -285,6 +286,42 @@ export default function Cards() {
       await Promise.all([fetchCards(), fetchTakenCards()]);
     } catch (err) {
       alert(err.response?.data?.message || 'Summani qo\'shishda xatolik');
+    }
+  };
+
+  // Balanslarni yangilash: botlarga so'rov, oxirgi xabarlar va balansi yo'q kartalarni bot tarixidan qidirish
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState(null);
+  const [refreshStep, setRefreshStep] = useState('');
+  const handleRefreshBalances = async () => {
+    setRefreshing(true);
+    setRefreshNote(null);
+    setRefreshStep('Boshlanmoqda');
+    try {
+      // Yangilash serverda fonda ishlaydi; holatini har 2 soniyada so'raymiz
+      let job = (await api.post('/telegram/refresh')).data;
+      const started = Date.now();
+      while (job.state === 'running') {
+        if (Date.now() - started > 5 * 60 * 1000) throw new Error('Yangilash juda uzoq davom etdi, birozdan keyin sahifani yangilang');
+        setRefreshStep(job.step || 'Ishlanmoqda');
+        await new Promise((r) => setTimeout(r, 2000));
+        job = (await api.get('/telegram/refresh/status')).data;
+      }
+      if (job.state === 'error') throw new Error(job.error || 'Yangilab bo\'lmadi');
+      const data = job.result;
+      await Promise.all([fetchCards(), fetchTakenCards()]);
+      const parts = [
+        data.requested ? `botlarga ${data.requested} ta so'rov yuborildi` : null,
+        data.foundDeep ? `${data.foundDeep} ta karta balansi bot tarixidan topildi` : null,
+        data.stillMissing.length
+          ? `${data.stillMissing.length} ta kartaning balansi botlarda hali yo'q: ${data.stillMissing.slice(0, 15).join(', ')}${data.stillMissing.length > 15 ? '...' : ''}`
+          : "hamma kartalarning balansi bor",
+      ].filter(Boolean);
+      setRefreshNote({ ok: !data.stillMissing.length, text: `Yangilandi (${data.seconds} soniya): ${parts.join('; ')}.` });
+    } catch (err) {
+      setRefreshNote({ ok: false, text: err.response?.data?.message || err.message || 'Yangilab bo\'lmadi' });
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -543,14 +580,26 @@ export default function Cards() {
     const type = detectCardType(digits);
     setForm((f) => ({ ...f, number: value, ...(type ? { type } : {}) }));
     clearTimeout(binTimer.current);
+    const reqId = ++binReq.current;
+    // Oldingi raqam uchun avtomatik qo'yilgan bank yangi raqamga o'tib qolmasin (qo'lda tanlangani qoladi)
+    const clearAutoBank = () => {
+      if (autoBank.current && formRef.current.bankName === autoBank.current) {
+        setForm((f) => ({ ...f, bankName: '' }));
+        setBankCustom(false);
+      }
+      autoBank.current = '';
+    };
     if (digits.length < 6) {
+      clearAutoBank();
       setBinHint(type ? type : '');
       return;
     }
     binTimer.current = setTimeout(async () => {
       try {
         const res = await api.get('/cards/bin', { params: { number: digits.slice(0, 8) } });
-        const { bankName: rawBank, type: learnedType } = res.data || {};
+        // Kechikib kelgan eski javob yangi raqamning bankini buzmasin
+        if (reqId !== binReq.current) return;
+        const { bankName: rawBank, type: learnedType, ambiguous } = res.data || {};
         // "Hamkor Bank" kabi yozilgan nom ro'yxatdagi "Hamkorbank" ga moslanadi
         const bankName = rawBank ? matchBank(rawBank) || rawBank : null;
         const finalType = type || learnedType || null;
@@ -565,9 +614,14 @@ export default function Cards() {
           setForm((f) => ({ ...f, ...(manual ? {} : { bankName }), ...(finalType ? { type: finalType } : {}) }));
           setBinHint(`${finalType || ''}${finalType ? ' · ' : ''}${bankName}`);
         } else {
-          setBinHint(`${finalType || ''}${finalType ? ' · ' : ''}bank aniqlanmadi, ro'yxatdan tanlang`);
+          clearAutoBank();
+          const why = ambiguous
+            ? "bu raqam bilan boshlanadigan kartalar har xil bankda, ro'yxatdan tanlang"
+            : "bank aniqlanmadi, ro'yxatdan tanlang";
+          setBinHint(`${finalType || ''}${finalType ? ' · ' : ''}${why}`);
         }
       } catch {
+        if (reqId !== binReq.current) return;
         setBinHint(type || '');
       }
     }, 400);
@@ -778,6 +832,16 @@ export default function Cards() {
 
   return (
     <div className="w-full px-4 lg:px-6 py-6">
+      {refreshNote && (
+        <div
+          className={`mb-4 px-4 py-2 rounded-lg text-sm border flex items-start justify-between gap-3 ${
+            refreshNote.ok ? 'bg-green-50 border-green-200 text-green-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <span>{refreshNote.text}</span>
+          <button onClick={() => setRefreshNote(null)} className="font-bold opacity-60 hover:opacity-100">✕</button>
+        </div>
+      )}
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-800">Kartalar</h1>
@@ -786,6 +850,14 @@ export default function Cards() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2 items-center">
+          <button
+            onClick={handleRefreshBalances}
+            disabled={refreshing}
+            title="Botlardan balans so'raydi va balansi yo'q kartalarni bot tarixidan qidiradi"
+            className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          >
+            {refreshing ? `⏳ ${refreshStep || 'Yangilanmoqda'}...` : '🔄 Balanslarni yangilash'}
+          </button>
           <button
             onClick={handleOpenCreateDept}
             className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"

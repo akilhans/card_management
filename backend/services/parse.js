@@ -61,7 +61,7 @@ function parseSingle(text) {
   if (t) type = normType(t[0]);
   else type = typeFromPrefix(l4[1]) || (marker === '💵' ? 'UZCARD' : null);
 
-  return [{ type, last4, balance }];
+  return [{ type, last4, balance, kind: 'tx' }];
 }
 
 // UZCARD "balans" javobi: ko'p karta bitta xabarda
@@ -74,7 +74,7 @@ function parseUzcardOverview(text) {
     if (!c || raw === null) continue;
     const balance = parseAmount(raw);
     if (balance === null) continue;
-    out.push({ type: typeFromPrefix(c[1]), last4: c[2], balance });
+    out.push({ type: typeFromPrefix(c[1]), last4: c[2], balance, kind: 'overview' });
   }
   return out;
 }
@@ -89,7 +89,7 @@ function parseHumoOverview(text) {
     if (!c || raw === null) continue;
     const balance = parseAmount(raw);
     if (balance === null) continue;
-    out.push({ type: normType(c[1]), last4: c[2], balance });
+    out.push({ type: normType(c[1]), last4: c[2], balance, kind: 'overview' });
   }
   return out;
 }

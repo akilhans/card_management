@@ -7,6 +7,8 @@ const { encrypt } = require('../services/secret');
 const tg = require('../services/telegram');
 const liveMode = require('../services/telegramLive');
 const live = require('../services/liveRegistry');
+const alerts = require('../services/alerts');
+const refresh = require('../services/refresh');
 
 router.use(auth, superAdmin);
 
@@ -38,6 +40,8 @@ const view = (a) => ({
   live: live.has(String(a._id)),
   lastLiveAt: a.lastLiveAt,
   liveUpdates: a.liveUpdates || 0,
+  balanceCommands: a.balanceCommands || {},
+  alertChat: a.alertChat ? { id: a.alertChat.id, kind: a.alertChat.kind, title: a.alertChat.title } : null,
   createdAt: a.createdAt,
 });
 
@@ -148,6 +152,32 @@ router.put('/:id', async (req, res) => {
       acc.bots = bots;
     }
     if (req.body.enabled !== undefined) acc.enabled = Boolean(req.body.enabled);
+    // Balans so'rash buyruqlari: { bot: matn } (bo'sh matn - buyruq yuborilmaydi)
+    if (req.body.balanceCommands !== undefined) {
+      const allowed = new Set((acc.bots || []).map((b) => b.toLowerCase()));
+      const next = {};
+      for (const [bot, text] of Object.entries(req.body.balanceCommands || {})) {
+        const key = String(bot).toLowerCase().replace(/^@/, '');
+        const t = String(text || '').trim().slice(0, 64);
+        if (allowed.has(key) && t) next[key] = t;
+      }
+      acc.balanceCommands = next;
+      acc.markModified('balanceCommands');
+    }
+    // Xabarsiz tushumlar kanali: /chats ro'yxatidan tanlangan { id, accessHash, kind, title } yoki null
+    if (req.body.alertChat !== undefined) {
+      const c = req.body.alertChat;
+      if (!c) acc.alertChat = null;
+      else {
+        if (!/^\d+$/.test(String(c.id || ''))) return res.status(400).json({ message: "Kanal noto'g'ri" });
+        acc.alertChat = {
+          id: String(c.id),
+          accessHash: /^-?\d+$/.test(String(c.accessHash || '')) ? String(c.accessHash) : '',
+          kind: c.kind === 'chat' ? 'chat' : 'channel',
+          title: String(c.title || '').slice(0, 200),
+        };
+      }
+    }
     await acc.save();
     liveMode.refreshSoon();
     res.json(view(acc));
@@ -165,6 +195,63 @@ router.post('/:id/run', async (req, res) => {
     res.json(view(acc));
   } catch (e) {
     fail(res, e, 500);
+  }
+});
+
+// Akkaunt admin bo'lgan kanal va guruhlar (xabarsiz tushumlar uchun tanlash)
+router.get('/:id/chats', async (req, res) => {
+  let client;
+  let own = false;
+  try {
+    const acc = await load(req, res);
+    if (!acc) return;
+    if (acc.status !== 'active') return res.status(400).json({ message: 'Akkaunt hali ulanmagan' });
+    const entry = live.get(String(acc._id));
+    if (entry && entry.client.connected) client = entry.client;
+    else {
+      client = await tg.openClient(acc);
+      own = true;
+    }
+    res.json(await alerts.listAdminChats(client));
+  } catch (e) {
+    fail(res, e, 500);
+  } finally {
+    if (own) await tg.closeClient(client);
+  }
+});
+
+// Botlar qabul qiladigan buyruqlar va tugmalar (balans so'rash buyrug'ini tanlash uchun)
+router.get('/:id/bot-actions', async (req, res) => {
+  try {
+    const acc = await load(req, res);
+    if (!acc) return;
+    if (acc.status !== 'active') return res.status(400).json({ message: 'Akkaunt hali ulanmagan' });
+    res.json(await refresh.botActions(acc));
+  } catch (e) {
+    fail(res, e, 500);
+  }
+});
+
+// Hamma balanslarni yangilash: botlarga buyruq, oxirgi xabarlar, balansi yo'q kartalarni tarixdan qidirish
+router.post('/refresh', async (req, res) => {
+  try {
+    res.json(refresh.startRefresh());
+  } catch (e) {
+    fail(res, e, 500);
+  }
+});
+
+router.get('/refresh/status', (req, res) => res.json(refresh.refreshStatus()));
+
+// Tanlangan kanalga sinov xabari
+router.post('/:id/test-alert', async (req, res) => {
+  try {
+    const acc = await load(req, res);
+    if (!acc) return;
+    const to = await alerts.sendText(`✅ Card Management: "${acc.name}" akkauntidagi xabarsiz tushumlar shu yerga keladi (sinov xabari)`, { account: acc.toObject() });
+    res.json({ ok: true, to });
+  } catch (e) {
+    res.status(400).json({ message: e.message });
   }
 });
 

@@ -77,13 +77,18 @@ export default function Problems() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [receipts, setReceipts] = useState([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const res = await api.get('/problems');
+      const [res, ua] = await Promise.all([
+        api.get('/problems'),
+        api.get('/unannounced', { params: { limit: 100 } }).catch(() => ({ data: [] })),
+      ]);
       setData(res.data);
+      setReceipts(ua.data || []);
     } catch (err) {
       setError(err.response?.data?.message || "Ma'lumotni olib bo'lmadi");
     } finally {
@@ -94,6 +99,16 @@ export default function Problems() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const resend = async () => {
+    try {
+      const r = await api.post('/unannounced/resend');
+      if (r.data.left) alert(`${r.data.left} ta tushum hali yuborilmadi. Sababi jadvalda ko'rsatilgan.`);
+      load();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Xatolik yuz berdi');
+    }
+  };
 
   const unblock = async (card) => {
     const last4 = String(card.number || '').replace(/\D/g, '').slice(-4);
@@ -140,6 +155,67 @@ export default function Problems() {
         </button>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
+
+      <Section
+        title="Xabarsiz tushumlar"
+        hint="Bot o'tkazma haqida xabar bermagan, lekin balans so'rovida balans oshgan. Sozlamalardagi kanalga yuboriladi"
+        count={receipts.length}
+      >
+        {receipts.length ? (
+          <>
+            {receipts.some((r) => !r.sent) && (
+              <div className="px-4 py-2 flex items-center justify-between bg-amber-50 text-sm text-amber-800">
+                <span>{receipts.filter((r) => !r.sent).length} ta tushum kanalga yuborilmagan</span>
+                <button onClick={resend} className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium">
+                  Qayta yuborish
+                </button>
+              </div>
+            )}
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="text-left px-4 py-2 text-xs font-semibold text-gray-500 uppercase">Vaqt</th>
+                  <th className="text-left px-4 py-2 text-xs font-semibold text-gray-500 uppercase">Karta</th>
+                  <th className="text-left px-4 py-2 text-xs font-semibold text-gray-500 uppercase">Egasi</th>
+                  <th className="text-right px-4 py-2 text-xs font-semibold text-gray-500 uppercase">Tushum</th>
+                  <th className="text-right px-4 py-2 text-xs font-semibold text-gray-500 uppercase">Balans</th>
+                  <th className="text-left px-4 py-2 text-xs font-semibold text-gray-500 uppercase">Kanal</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {receipts.map((r) => (
+                  <tr key={r._id} className="hover:bg-gray-50">
+                    <td className="px-4 py-2 text-gray-500 whitespace-nowrap">{fmtTime(r.messageAt || r.createdAt)}</td>
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      <span className="font-mono">*{r.last4}</span>{' '}
+                      <span className="text-xs text-gray-500">{r.type}</span>
+                      {r.bankName && <span className="text-gray-700"> · {r.bankName}</span>}
+                    </td>
+                    <td className="px-4 py-2 text-gray-700">{r.cardHolderName || '—'}</td>
+                    <td className="px-4 py-2 text-right font-semibold text-green-700 whitespace-nowrap">
+                      +{Number(r.amount).toLocaleString('ru-RU')} so'm
+                    </td>
+                    <td className="px-4 py-2 text-right text-gray-500 whitespace-nowrap">
+                      {Number(r.balanceBefore).toLocaleString('ru-RU')} → {Number(r.balanceAfter).toLocaleString('ru-RU')}
+                    </td>
+                    <td className="px-4 py-2 text-xs">
+                      {r.sent ? (
+                        <span className="text-green-700">Yuborildi{r.sentTo ? `: ${r.sentTo}` : ''}</span>
+                      ) : (
+                        <span className="text-red-600" title={r.sendError}>
+                          Yuborilmadi{r.sendError ? `: ${r.sendError}` : ''}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        ) : (
+          <p className="px-4 py-4 text-sm text-gray-400">Hozircha xabarsiz tushum topilmadi</p>
+        )}
+      </Section>
 
       <Section
         title="Botlarda bor, saytda yo'q kartalar"

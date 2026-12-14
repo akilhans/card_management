@@ -24,6 +24,11 @@ export default function Settings() {
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
+  // Xabarsiz tushumlar kanali
+  const [alertChannel, setAlertChannel] = useState('');
+  const [alertMinAmount, setAlertMinAmount] = useState('1000');
+  const [alertMsg, setAlertMsg] = useState({ ok: '', err: '' });
+  const [alertBusy, setAlertBusy] = useState(false);
 
   const fetchSettings = useCallback(async () => {
     try {
@@ -31,10 +36,37 @@ export default function Settings() {
       setCurrent(res.data);
       setGlobalLimit(res.data.globalLimit.toString());
       setLimitResetDays((res.data.limitResetDays ?? 30).toString());
+      setAlertChannel(res.data.alertChannel || '');
+      setAlertMinAmount(String(res.data.alertMinAmount ?? 1000));
     } catch (err) {
       console.error(err);
     }
   }, []);
+
+  const saveAlert = async (e) => {
+    e.preventDefault();
+    setAlertMsg({ ok: '', err: '' });
+    try {
+      const res = await api.put('/settings', { alertChannel, alertMinAmount });
+      setCurrent(res.data);
+      setAlertMsg({ ok: 'Saqlandi', err: '' });
+    } catch (err) {
+      setAlertMsg({ ok: '', err: err.response?.data?.message || 'Xatolik yuz berdi' });
+    }
+  };
+
+  const testAlert = async () => {
+    setAlertMsg({ ok: '', err: '' });
+    setAlertBusy(true);
+    try {
+      await api.post('/unannounced/test');
+      setAlertMsg({ ok: "Sinov xabari kanalga yuborildi. Telegramda tekshiring", err: '' });
+    } catch (err) {
+      setAlertMsg({ ok: '', err: err.response?.data?.message || 'Yuborib bo\'lmadi' });
+    } finally {
+      setAlertBusy(false);
+    }
+  };
 
   const fetchLimitCards = useCallback(async () => {
     try {
@@ -175,6 +207,60 @@ export default function Settings() {
           >
             Saqlash
           </button>
+        </form>
+      </div>
+
+      <div className="bg-white rounded-xl shadow p-6 mb-6">
+        <h2 className="text-lg font-semibold text-gray-800 mb-1">Xabarsiz tushumlar → umumiy kanal (ixtiyoriy)</h2>
+        <p className="text-sm text-gray-500 mb-5">
+          Asosiy sozlash <b>Telegram</b> bo'limida: har bir akkauntga u admin bo'lgan kanal tanlanadi va shu akkauntdagi
+          xabarsiz tushumlar o'sha kanalga ketadi. Bu yerdagi kanal faqat kanali tanlanmagan akkauntlar uchun ishlatiladi
+          (yopiq kanal havolasi <code>t.me/+...</code> ham bo'ladi, akkaunt u yerda admin bo'lishi kerak).
+          "Eng kichik summa" hamma akkauntlarga tegishli. Hamma tushumlar <b>Muammolar</b> bo'limida ham ko'rinadi.
+        </p>
+        {alertMsg.err && (
+          <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg mb-4 text-sm">{alertMsg.err}</div>
+        )}
+        {alertMsg.ok && (
+          <div className="bg-green-50 border border-green-200 text-green-700 px-3 py-2 rounded-lg mb-4 text-sm">{alertMsg.ok}</div>
+        )}
+        <form onSubmit={saveAlert} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Kanal</label>
+            <input
+              value={alertChannel}
+              onChange={(e) => setAlertChannel(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="@kanal_nomi, https://t.me/kanal_nomi yoki -100..."
+            />
+            <p className="mt-1 text-xs text-gray-500">Bo'sh qoldirilsa kanalga yuborilmaydi.</p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Eng kichik summa (so'm)</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={alertMinAmount}
+              onChange={(e) => setAlertMinAmount(e.target.value.replace(/[^\d.]/g, ''))}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="1000"
+            />
+            <p className="mt-1 text-xs text-gray-500">Bundan kichik tushumlar (masalan, foizlar) hisobga olinmaydi.</p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg font-medium">
+              Saqlash
+            </button>
+            <button
+              type="button"
+              onClick={testAlert}
+              disabled={alertBusy || !current?.alertChannel}
+              title={!current?.alertChannel ? 'Avval kanalni saqlang' : ''}
+              className="border border-gray-300 hover:bg-gray-50 disabled:opacity-50 text-gray-700 px-5 py-2 rounded-lg font-medium"
+            >
+              {alertBusy ? 'Yuborilmoqda...' : 'Sinov xabari yuborish'}
+            </button>
+          </div>
         </form>
       </div>
 

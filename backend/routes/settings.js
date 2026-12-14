@@ -41,6 +41,17 @@ router.put('/', auth, superAdmin, async (req, res) => {
       updates.limitResetDays = limitResetDays;
     }
 
+    // Xabarsiz tushumlar kanali (bo'sh qoldirilsa kanalga yuborilmaydi) va eng kichik summa
+    if (req.body.alertChannel !== undefined) {
+      updates.alertChannel = String(req.body.alertChannel || '').trim().slice(0, 200);
+    }
+    if (req.body.alertMinAmount !== undefined && req.body.alertMinAmount !== '') {
+      const alertMinAmount = parseFloat(req.body.alertMinAmount);
+      if (isNaN(alertMinAmount) || alertMinAmount < 0)
+        return res.status(400).json({ message: 'Eng kichik summa 0 yoki undan katta bo\'lishi kerak' });
+      updates.alertMinAmount = alertMinAmount;
+    }
+
     if (Object.keys(updates).length === 0)
       return res.status(400).json({ message: 'Yangilash uchun ma\'lumot yuborilmadi' });
 

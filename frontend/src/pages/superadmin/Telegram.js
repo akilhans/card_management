@@ -90,6 +90,223 @@ function StepBox({ acc, onDone }) {
   );
 }
 
+// Xabarsiz tushumlar yuboriladigan kanal: akkaunt admin bo'lgan kanal/guruhlardan tanlanadi
+function AlertChatBox({ acc, onChange }) {
+  const [chats, setChats] = useState(null);
+  const [picked, setPicked] = useState('');
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState({ ok: '', err: '' });
+
+  const findChats = async () => {
+    setBusy('find');
+    setMsg({ ok: '', err: '' });
+    try {
+      const res = await api.get(`/telegram/${acc._id}/chats`);
+      setChats(res.data);
+      setPicked(acc.alertChat ? acc.alertChat.id : '');
+      if (!res.data.length) {
+        setMsg({ ok: '', err: "Bu akkaunt hech bir kanal yoki guruhda admin emas. Uni kanalga admin qilib qo'shing va qayta qidiring" });
+      }
+    } catch (err) {
+      setMsg({ ok: '', err: errText(err, "Kanallarni olib bo'lmadi") });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const save = async (chat) => {
+    setBusy('save');
+    setMsg({ ok: '', err: '' });
+    try {
+      await api.put(`/telegram/${acc._id}`, { alertChat: chat });
+      setChats(null);
+      setMsg({ ok: chat ? `Saqlandi: ${chat.title}` : "Kanal olib tashlandi", err: '' });
+      onChange();
+    } catch (err) {
+      setMsg({ ok: '', err: errText(err, 'Saqlab bo\'lmadi') });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const test = async () => {
+    setBusy('test');
+    setMsg({ ok: '', err: '' });
+    try {
+      const res = await api.post(`/telegram/${acc._id}/test-alert`);
+      setMsg({ ok: `Sinov xabari yuborildi: ${res.data.to}. Telegramda tekshiring`, err: '' });
+    } catch (err) {
+      setMsg({ ok: '', err: errText(err, "Yuborib bo'lmadi") });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="mt-3 border border-indigo-100 bg-indigo-50/50 rounded-lg p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-gray-600">Xabarsiz tushumlar kanali:</span>
+        {acc.alertChat ? (
+          <span className="px-2 py-0.5 rounded bg-indigo-600 text-white text-xs font-semibold">📢 {acc.alertChat.title || acc.alertChat.id}</span>
+        ) : (
+          <span className="px-2 py-0.5 rounded bg-gray-200 text-gray-700 text-xs">Umumiy kanal (Sozlamalar)</span>
+        )}
+        <button onClick={findChats} disabled={!!busy} className="text-indigo-700 hover:text-indigo-900 text-xs font-medium">
+          {busy === 'find' ? 'Qidirilmoqda...' : acc.alertChat ? "O'zgartirish" : 'Kanal tanlash'}
+        </button>
+        {acc.alertChat && (
+          <>
+            <button onClick={test} disabled={!!busy} className="text-emerald-700 hover:text-emerald-900 text-xs font-medium">
+              {busy === 'test' ? 'Yuborilmoqda...' : 'Sinov xabari'}
+            </button>
+            <button onClick={() => save(null)} disabled={!!busy} className="text-red-600 hover:text-red-800 text-xs font-medium">
+              Olib tashlash
+            </button>
+          </>
+        )}
+      </div>
+
+      {chats && chats.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <select
+            value={picked}
+            onChange={(e) => setPicked(e.target.value)}
+            className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white min-w-[260px]"
+          >
+            <option value="">Akkaunt admin bo'lgan kanallar ({chats.length})...</option>
+            {chats.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.type}: {c.title}
+                {c.username ? ` (@${c.username})` : ''} · {c.role}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() => save(chats.find((c) => c.id === picked))}
+            disabled={!picked || !!busy}
+            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-xs font-medium"
+          >
+            {busy === 'save' ? 'Saqlanmoqda...' : 'Saqlash'}
+          </button>
+          <button onClick={() => setChats(null)} className="px-2 py-1 text-xs text-gray-600">
+            Bekor
+          </button>
+        </div>
+      )}
+      {msg.ok && <p className="mt-2 text-xs text-green-700">{msg.ok}</p>}
+      {msg.err && <p className="mt-2 text-xs text-red-600">{msg.err}</p>}
+    </div>
+  );
+}
+
+// "Balanslarni yangilash" bosilganda har bir botga yuboriladigan buyruq (bot buyruqlari va tugmalaridan tanlanadi)
+function BalanceCommandBox({ acc, onChange }) {
+  const [actions, setActions] = useState(null);
+  const [values, setValues] = useState({});
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState({ ok: '', err: '' });
+  const current = acc.balanceCommands || {};
+  const currentList = Object.entries(current);
+
+  const load = async () => {
+    setBusy('load');
+    setMsg({ ok: '', err: '' });
+    try {
+      const res = await api.get(`/telegram/${acc._id}/bot-actions`);
+      setActions(res.data);
+      setValues(Object.fromEntries(res.data.map((b) => [b.bot.toLowerCase(), b.current || ''])));
+    } catch (err) {
+      setMsg({ ok: '', err: errText(err, "Bot buyruqlarini olib bo'lmadi") });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const save = async () => {
+    setBusy('save');
+    setMsg({ ok: '', err: '' });
+    try {
+      await api.put(`/telegram/${acc._id}`, { balanceCommands: values });
+      setActions(null);
+      setMsg({ ok: 'Saqlandi. Kartalar sahifasidagi "Balanslarni yangilash" shu buyruqlarni yuboradi', err: '' });
+      onChange();
+    } catch (err) {
+      setMsg({ ok: '', err: errText(err, "Saqlab bo'lmadi") });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <div className="mt-3 border border-emerald-100 bg-emerald-50/50 rounded-lg p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-gray-600">Balans so'rash buyrug'i:</span>
+        {currentList.length ? (
+          currentList.map(([bot, text]) => (
+            <span key={bot} className="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-semibold">
+              @{bot} → {text}
+            </span>
+          ))
+        ) : (
+          <span className="px-2 py-0.5 rounded bg-gray-200 text-gray-700 text-xs">Avtomatik (o'zi topadi)</span>
+        )}
+        <button onClick={load} disabled={!!busy} className="text-emerald-700 hover:text-emerald-900 text-xs font-medium">
+          {busy === 'load' ? 'Botlar tekshirilmoqda...' : "O'zgartirish"}
+        </button>
+      </div>
+
+      {actions && (
+        <div className="mt-2 space-y-2">
+          {actions.map((b) => {
+            const key = b.bot.toLowerCase();
+            const options = [...b.commands.map((c) => ({ v: c.text, l: `${c.text}${c.hint ? ` — ${c.hint}` : ''}` })), ...b.buttons.map((t) => ({ v: t, l: `Tugma: ${t}` }))];
+            return (
+              <div key={b.bot} className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs w-40 truncate">@{b.bot}</span>
+                {b.error ? (
+                  <span className="text-xs text-red-600">{b.error}</span>
+                ) : (
+                  <>
+                    <select
+                      value={options.some((o) => o.v === values[key]) ? values[key] : values[key] ? '__custom__' : ''}
+                      onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value === '__custom__' ? v[key] || '' : e.target.value }))}
+                      className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white min-w-[240px]"
+                    >
+                      <option value="">Buyruq yuborilmasin</option>
+                      {options.map((o) => (
+                        <option key={o.v} value={o.v}>{o.l}</option>
+                      ))}
+                      <option value="__custom__">Boshqa (qo'lda yozish)...</option>
+                    </select>
+                    <input
+                      value={values[key] || ''}
+                      onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}
+                      placeholder="/balance yoki tugma matni"
+                      className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm min-w-[180px]"
+                    />
+                  </>
+                )}
+              </div>
+            );
+          })}
+          <p className="text-xs text-gray-500">
+            Bot javobida hamma kartalar balansi chiqadigan buyruqni tanlang (masalan "Kartalarim" yoki /balance).
+            Buyruq faqat "Balanslarni yangilash" bosilganda yuboriladi.
+          </p>
+          <div className="flex gap-2">
+            <button onClick={save} disabled={!!busy} className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-medium">
+              {busy === 'save' ? 'Saqlanmoqda...' : 'Saqlash'}
+            </button>
+            <button onClick={() => setActions(null)} className="px-2 py-1 text-xs text-gray-600">Bekor</button>
+          </div>
+        </div>
+      )}
+      {msg.ok && <p className="mt-2 text-xs text-green-700">{msg.ok}</p>}
+      {msg.err && <p className="mt-2 text-xs text-red-600">{msg.err}</p>}
+    </div>
+  );
+}
+
 function AccountCard({ acc, onChange, setNotice }) {
   const [editing, setEditing] = useState(false);
   const [bots, setBots] = useState(acc.bots.join(', '));
@@ -228,6 +445,8 @@ function AccountCard({ acc, onChange, setNotice }) {
           </div>
         </div>
       )}
+      {acc.status === 'active' && <AlertChatBox acc={acc} onChange={onChange} />}
+      {acc.status === 'active' && <BalanceCommandBox acc={acc} onChange={onChange} />}
       {r && r.unmatched && r.unmatched.length > 0 && (
         <p className="mt-2 text-xs text-gray-500">
           Saytda topilmagan kartalar: <span className="font-mono">{r.unmatched.join(', ')}</span>

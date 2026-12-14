@@ -11,5 +11,5 @@
   - Frontend: Vercel `main` dan avtomatik yig'adi: https://card-management-gilt.vercel.app
 - Railway'da replika soni doim 1 bo'lsin: Telegram seanslari ikki serverdan bir vaqtda ulansa bekor bo'ladi.
 - Maxfiy qiymatlar (MONGO_URI, JWT_SECRET, TG_API_ID/HASH, kalitlar) faqat Railway Variables'da; repozitoriyaga yozmang. ADMIN_USERNAME/ADMIN_PASSWORD ataylab o'rnatilmagan (super adminni qayta yozib yuboradi).
-- Telegram botlaridan balans o'qish: `backend/services/parse.js` (o'zbek va rus tilidagi CardXabar/HumoCard xabarlari), yozish: `backend/services/applyBalances.js`. Botlarga hech narsa yuborilmaydi.
+- Telegram botlaridan balans o'qish: `backend/services/parse.js` (o'zbek va rus tilidagi CardXabar/HumoCard xabarlari), yozish: `backend/services/applyBalances.js`. Botlarga faqat "Balanslarni yangilash" tugmasi bosilganda balans so'rash buyrug'i yuboriladi (`backend/services/refresh.js`, VNM Card Management bilan bir xil); boshqa paytda botlarga hech narsa yuborilmaydi. Xabarsiz tushumlar: `backend/services/alerts.js` (akkaunt admin bo'lgan Telegram kanalga).
 - Pullik xizmatlar (masalan, rasmdan karta o'qish uchun AI) qo'shilmasin: foydalanuvchi har so'rov uchun to'lashni xohlamaydi.

@@ -18,6 +18,21 @@ const tgAccountSchema = new mongoose.Schema({
   // Real vaqt rejimida oxirgi kelgan balans xabari
   lastLiveAt: { type: Date, default: null },
   liveUpdates: { type: Number, default: 0 },
+  // "Balanslarni yangilash" da botga yuboriladigan buyruq: { botnomi (kichik harf): '/balance' yoki tugma matni }
+  balanceCommands: { type: Object, default: {} },
+  // Shu akkauntda topilgan xabarsiz tushumlar yuboriladigan kanal/guruh (akkaunt u yerda admin bo'lishi kerak)
+  alertChat: {
+    type: new mongoose.Schema(
+      {
+        id: { type: String, required: true }, // Telegram ichki raqami
+        accessHash: { type: String, default: '' }, // kanal uchun
+        kind: { type: String, enum: ['channel', 'chat'], default: 'channel' },
+        title: { type: String, default: '' },
+      },
+      { _id: false }
+    ),
+    default: null,
+  },
 }, { timestamps: true });
 
 module.exports = mongoose.model('TgAccount', tgAccountSchema);

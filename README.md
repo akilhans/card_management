@@ -48,3 +48,18 @@ shifrlangan saqlanadi. Backend bitta nusxada ishlashi kerak (Railway'da replicas
 ## Xavfsizlik
 - `.env` fayllarini GitHub'ga yuklamang, GitHub loyihasi Private bo'lsin.
 - Telegram akkaunt kerak bo'lmay qolsa saytda **Uzish** ni bosing (Telegramdagi seans ham yopiladi).
+
+## Xabarsiz tushumlar → Telegram kanal
+Bot balans so'rovi javobida (masalan "💳 Karta/Карта: ... 💸 ...") balans oldingi balansdan oshgan bo'lsa va bu orada
+o'tkazma haqida xabar kelmagan bo'lsa, farq **xabarsiz tushum** hisoblanadi (`services/applyBalances.js`).
+- Saytda: **Muammolar → Xabarsiz tushumlar**.
+- Kanalga: **Sozlamalar → Xabarsiz tushumlar → Telegram kanal** da kanalni yozing (@nomi, t.me/nomi yoki -100...).
+  Xabar ulangan Telegram akkaunt nomidan yuboriladi, u kanalda admin bo'lishi kerak. "Sinov xabari" bilan tekshiring.
+- "Eng kichik summa" dan kichik tushumlar (foizlar va h.k.) hisobga olinmaydi (standart 1000 so'm).
+
+## Balanslarni yangilash
+- **Kartalar → 🔄 Balanslarni yangilash**: (1) akkauntlarda tanlangan buyruqni botlarga yuboradi (masalan "Kartalarim"),
+  8 soniya javobni kutadi, (2) oxirgi xabarlarni o'qiydi, (3) balansi yo'q kartalarni bot tarixidan (3000 xabargacha) qidiradi.
+- Buyruq **Telegram → akkaunt → Balans so'rash buyrug'i** da tanlanadi (bot buyruqlari va tugmalari avtomatik topiladi).
+  Tanlanmagan bo'lsa botlarga hech narsa yuborilmaydi.
+- Yangi karta qo'shilganda uning balansi bot tarixidan avtomatik qidiriladi.

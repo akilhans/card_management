@@ -51,13 +51,26 @@ BANK_NAMES.forEach((name) => {
 
 export const UZ_BANKS = Array.from(unique.values()).sort((a, b) => a.localeCompare(b, 'uz'));
 
+// Qisqa yoki boshqacha yozilgan nomlar (kalit ko'rinishida) -> ro'yxatdagi bank kaliti
+const KEY_ALIASES = {
+  mk: 'mikrokredit',
+  ipakyoli: 'ipakyuli',
+  ipakbankyoli: 'ipakyuli',
+  ipak: 'ipakyuli',
+  sqb: 'sanoatqurilish',
+  nbu: 'milliy',
+  qqb: 'qishloqqurilish',
+};
+
 // Bank nomini solishtirish uchun kalit: "Hamkor Bank", "hamkorbank", "HAMKOR" -> "hamkor"
-const bankKey = (s) =>
-  String(s || '')
+const bankKey = (s) => {
+  const k = String(s || '')
     .toLowerCase()
     .replace(/\(.*?\)/g, '')
     .replace(/[^a-z0-9]/g, '')
     .replace(/banki?$/, '');
+  return KEY_ALIASES[k] || k;
+};
 
 // Har xil yozilgan bank nomini ro'yxatdagi nomga moslaydi (topilmasa null)
 export const matchBank = (name) => {
