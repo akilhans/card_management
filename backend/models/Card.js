@@ -17,6 +17,11 @@ const cardSchema = new mongoose.Schema({
   limitReachedAt: { type: Date, default: null },
   // Limit bot shu karta haqida xabar yuborgan vaqt (qayta faollashganda tozalanadi)
   limitNotifiedAt: { type: Date, default: null },
+  // Limit bot yuborgan xabarlar (tugma bosilganda hammasi o'chiriladi)
+  limitMessages: {
+    type: [new mongoose.Schema({ chatId: String, messageId: Number }, { _id: false })],
+    default: [],
+  },
   // Telegram botdan olingan hozirgi balans
   balance: { type: Number, default: null },
   balanceMessageAt: { type: Date, default: null },

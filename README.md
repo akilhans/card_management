@@ -65,12 +65,13 @@ o'tkazma haqida xabar kelmagan bo'lsa, farq **xabarsiz tushum** hisoblanadi (`se
 - Yangi karta qo'shilganda uning balansi bot tarixidan avtomatik qidiriladi.
 
 ## Limit bot
-Karta limitga yetganda (balans, qabul qilingan summa yoki limit o'zgarishi bilan) bot tanlangan chatga xabar yuboradi:
+Karta limitga yetganda (balans, qabul qilingan summa yoki limit o'zgarishi bilan) bot ruxsat berilgan odamlarga xabar yuboradi:
 "🔴 LIMIT BO'LDI", karta turi va oxirgi 4 raqami, bank, egasi, balans. Xabardagi **🔄 O'zgartirishni boshladim** tugmasi
-bosilganda xabar chatdan o'chadi (48 soatdan eski bo'lsa, tugma olinib "O'zgartirish boshlandi" yoziladi).
+bosilganda shu karta haqidagi xabar hammada o'chadi (48 soatdan eski bo'lsa, tugma olinib "O'zgartirish boshlandi" yoziladi).
 1. @BotFather da bot yarating, tokenini Railway → Variables → `LIMIT_BOT_TOKEN` ga yozing.
-2. Botni guruhga qo'shing (yoki botga shaxsiy yozing) va `/start` yuboring.
-3. Saytda **Sozlamalar → Limit bot** da chatni tanlab saqlang, "Sinov xabari" bilan tekshiring.
-Bot faqat **Ruxsat berilgan Telegram ID'lar** uchun ishlaydi: boshqalar `/start` yozsa faqat o'z ID'sini oladi, tugmani bossa "ruxsat yo'q".
+2. Saytda **Sozlamalar → Limit bot → Telegram ID qo'shish**: ruxsat faqat shu yerda beriladi.
+3. Ruxsat berilgan odam botga `/start` bosadi: "Bot ishga tushdi" javobi keladi va u xabarlarni ola boshlaydi.
+   Ruxsati yo'q odamga bot umuman javob bermaydi (na `/start` ga, na tugmaga).
+4. Ixtiyoriy: ruxsat berilgan odam botni guruhga qo'shib `/start` yozsa, saytda o'sha guruhni ham tanlash mumkin.
 Har karta uchun bitta xabar: karta qayta faollashtirilgandan keyin yana limitga yetsa, yangi xabar keladi.
 Kod: `backend/services/limitBot.js`.

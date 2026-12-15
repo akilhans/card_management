@@ -68,10 +68,10 @@ export default function Settings() {
     }
   };
 
-  // Limit bot
+  // Limit bot: ruxsat berilgan Telegram ID'lar faqat shu yerda qo'shiladi
   const [bot, setBot] = useState(null);
-  const [botChat, setBotChat] = useState('');
-  const [botIds, setBotIds] = useState('');
+  const [newId, setNewId] = useState('');
+  const [botGroup, setBotGroup] = useState('');
   const [botMsg, setBotMsg] = useState({ ok: '', err: '' });
   const [botBusy, setBotBusy] = useState(false);
 
@@ -79,18 +79,50 @@ export default function Settings() {
     try {
       const res = await api.get('/settings/limit-bot');
       setBot(res.data);
-      setBotChat(res.data.chatId || '');
-      setBotIds((res.data.allowedIds || []).join(', '));
+      setBotGroup(res.data.groupId || '');
     } catch (err) {
       console.error(err);
     }
   }, []);
 
-  const saveBot = async (e) => {
-    e.preventDefault();
+  const saveIds = async (ids, okText) => {
     setBotMsg({ ok: '', err: '' });
     try {
-      await api.put('/settings', { limitBotChatId: botChat, limitBotAllowedIds: botIds });
+      await api.put('/settings', { limitBotAllowedIds: ids });
+      await fetchBot();
+      setBotMsg({ ok: okText, err: '' });
+      return true;
+    } catch (err) {
+      setBotMsg({ ok: '', err: err.response?.data?.message || 'Xatolik yuz berdi' });
+      return false;
+    }
+  };
+
+  const addId = async (e) => {
+    e.preventDefault();
+    const id = newId.trim();
+    if (!/^\d{3,15}$/.test(id)) {
+      setBotMsg({ ok: '', err: "Telegram ID faqat raqamlardan iborat bo'ladi" });
+      return;
+    }
+    const ids = (bot?.users || []).map((u) => u.id);
+    if (ids.includes(id)) {
+      setBotMsg({ ok: '', err: "Bu ID allaqachon qo'shilgan" });
+      return;
+    }
+    if (await saveIds([...ids, id], "Qo'shildi. Endi u odam botga /start bossin")) setNewId('');
+  };
+
+  const removeId = async (id) => {
+    if (!window.confirm(`${id} ID'ning ruxsati olib tashlansinmi?`)) return;
+    await saveIds((bot?.users || []).map((u) => u.id).filter((x) => x !== id), "Ruxsat olib tashlandi");
+  };
+
+  const saveGroup = async (value) => {
+    setBotGroup(value);
+    setBotMsg({ ok: '', err: '' });
+    try {
+      await api.put('/settings', { limitBotChatId: value });
       await fetchBot();
       setBotMsg({ ok: 'Saqlandi', err: '' });
     } catch (err) {
@@ -102,8 +134,8 @@ export default function Settings() {
     setBotMsg({ ok: '', err: '' });
     setBotBusy(true);
     try {
-      await api.post('/settings/limit-bot/test');
-      setBotMsg({ ok: 'Sinov xabari yuborildi. Telegramda tugmani bosib tekshiring', err: '' });
+      const res = await api.post('/settings/limit-bot/test');
+      setBotMsg({ ok: `Sinov xabari ${res.data.count} ta chatga yuborildi. Telegramda tugmani bosib tekshiring`, err: '' });
     } catch (err) {
       setBotMsg({ ok: '', err: err.response?.data?.message || "Yuborib bo'lmadi" });
     } finally {
@@ -311,10 +343,10 @@ export default function Settings() {
       <div className="bg-white rounded-xl shadow p-6 mb-6">
         <h2 className="text-lg font-semibold text-gray-800 mb-1">Limit bot</h2>
         <p className="text-sm text-gray-500 mb-5">
-          Karta limitga yetganda bot tanlangan chatga "limit bo'ldi" xabarini yuboradi. Xabardagi{' '}
-          <b>🔄 O'zgartirishni boshladim</b> tugmasi bosilganda xabar chatdan o'chadi.
-          Chat ro'yxatda chiqishi uchun botni guruhga qo'shing (yoki botga shaxsiy yozing) va <code>/start</code> yuboring,
-          keyin <b>Yangilash</b> ni bosing.
+          Karta limitga yetganda bot ruxsat berilgan odamlarga "limit bo'ldi" xabarini yuboradi. Xabardagi{' '}
+          <b>🔄 O'zgartirishni boshladim</b> tugmasi bosilganda shu xabar hammada o'chadi.
+          Ruxsat faqat shu yerda beriladi: Telegram ID'ni qo'shing, keyin o'sha odam botga <code>/start</code> bossin va
+          "Bot ishga tushdi" javobini oladi. Ruxsati yo'q odamga bot umuman javob bermaydi.
         </p>
         {botMsg.err && (
           <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg mb-4 text-sm">{botMsg.err}</div>
@@ -322,73 +354,88 @@ export default function Settings() {
         {botMsg.ok && (
           <div className="bg-green-50 border border-green-200 text-green-700 px-3 py-2 rounded-lg mb-4 text-sm">{botMsg.ok}</div>
         )}
-        {bot && !bot.enabled ? (
-          <div className="p-4 bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg text-sm">
-            Bot ulanmagan: @BotFather da bot yarating va uning tokenini Railway → Variables → <code>LIMIT_BOT_TOKEN</code> ga yozing.
+        {bot && !bot.enabled && (
+          <div className="p-4 mb-4 bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg text-sm">
+            Bot ulanmagan: tokenni Railway → Variables → <code>LIMIT_BOT_TOKEN</code> ga yozing. ID'larni hozir ham qo'shish mumkin.
           </div>
-        ) : (
-          <form onSubmit={saveBot} className="space-y-4">
-            {bot?.username && (
-              <p className="text-sm text-gray-700">
-                Bot: <span className="font-medium">@{bot.username}</span>
-              </p>
-            )}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Ruxsat berilgan Telegram ID'lar</label>
-              <input
-                value={botIds}
-                onChange={(e) => setBotIds(e.target.value.replace(/[^\d,\s]/g, ''))}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                placeholder="Masalan: 123456789, 987654321"
-              />
-              <p className="mt-1 text-xs text-gray-500">
-                Bot faqat shu odamlar uchun ishlaydi: ular /start yozganda chat ro'yxatga qo'shiladi va faqat ular tugmani bosa oladi.
-                Boshqa odam botga /start yozsa, bot unga Telegram ID'sini aytadi: shu raqamni bu yerga qo'shing.
-              </p>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Chat</label>
-              <div className="flex gap-2">
-                <select
-                  value={botChat}
-                  onChange={(e) => setBotChat(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="">— tanlanmagan (yuborilmaydi) —</option>
-                  {bot?.chatId && !(bot.chats || []).some((c) => c.id === bot.chatId) && (
-                    <option value={bot.chatId}>{bot.chatTitle || bot.chatId}</option>
-                  )}
-                  {(bot?.chats || []).map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.title} {c.type === 'private' ? '(shaxsiy)' : '(guruh)'}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={fetchBot}
-                  className="border border-gray-300 hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-lg font-medium"
-                >
-                  Yangilash
-                </button>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg font-medium">
-                Saqlash
-              </button>
-              <button
-                type="button"
-                onClick={testBot}
-                disabled={botBusy || !bot?.chatId}
-                title={!bot?.chatId ? 'Avval chatni saqlang' : ''}
-                className="border border-gray-300 hover:bg-gray-50 disabled:opacity-50 text-gray-700 px-5 py-2 rounded-lg font-medium"
-              >
-                {botBusy ? 'Yuborilmoqda...' : 'Sinov xabari yuborish'}
-              </button>
-            </div>
-          </form>
         )}
+        {bot?.username && (
+          <p className="text-sm text-gray-700 mb-4">
+            Bot: <span className="font-medium">@{bot.username}</span>
+          </p>
+        )}
+
+        <form onSubmit={addId} className="mb-4">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Telegram ID qo'shish</label>
+          <div className="flex gap-2">
+            <input
+              value={newId}
+              onChange={(e) => setNewId(e.target.value.replace(/\D/g, ''))}
+              inputMode="numeric"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Masalan: 123456789"
+            />
+            <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg font-medium whitespace-nowrap">
+              Qo'shish
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-gray-500">Telegram ID'ni bilish uchun Telegramda @userinfobot ga yozing.</p>
+        </form>
+
+        <div className="border border-gray-200 rounded-lg divide-y divide-gray-200 mb-4">
+          {(bot?.users || []).length === 0 && (
+            <p className="px-3 py-3 text-sm text-gray-500">Hali hech kimga ruxsat berilmagan: bot hech kimga ishlamaydi.</p>
+          )}
+          {(bot?.users || []).map((u) => (
+            <div key={u.id} className="flex items-center justify-between px-3 py-2 text-sm">
+              <div>
+                <span className="font-medium text-gray-800">{u.id}</span>
+                {u.name && <span className="text-gray-500"> · {u.name}</span>}
+                <span className={`ml-2 text-xs ${u.started ? 'text-green-600' : 'text-gray-400'}`}>
+                  {u.started ? '✓ /start bosgan, xabar oladi' : 'hali /start bosmagan'}
+                </span>
+              </div>
+              <button type="button" onClick={() => removeId(u.id)} className="text-red-600 hover:text-red-700 text-sm font-medium">
+                O'chirish
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {(bot?.groups || []).length > 0 && (
+          <div className="mb-4">
+            <label className="block text-sm font-medium text-gray-700 mb-1">Qo'shimcha guruh (ixtiyoriy)</label>
+            <select
+              value={botGroup}
+              onChange={(e) => saveGroup(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">— guruhga yuborilmaydi —</option>
+              {bot.groups.map((g) => (
+                <option key={g.id} value={g.id}>{g.title}</option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-gray-500">Ruxsat berilgan odam botni guruhga qo'shib /start yozsa, guruh shu ro'yxatda chiqadi.</p>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={fetchBot}
+            className="border border-gray-300 hover:bg-gray-50 text-gray-700 px-5 py-2 rounded-lg font-medium"
+          >
+            Yangilash
+          </button>
+          <button
+            type="button"
+            onClick={testBot}
+            disabled={botBusy || !bot?.enabled}
+            className="border border-gray-300 hover:bg-gray-50 disabled:opacity-50 text-gray-700 px-5 py-2 rounded-lg font-medium"
+          >
+            {botBusy ? 'Yuborilmoqda...' : 'Sinov xabari yuborish'}
+          </button>
+        </div>
       </div>
 
       <div className="bg-white rounded-xl shadow p-6">

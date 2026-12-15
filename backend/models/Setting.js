@@ -7,7 +7,7 @@ const settingSchema = new mongoose.Schema({
   alertChannel: { type: String, default: '', trim: true },
   // Shundan kichik xabarsiz tushumlar e'tiborga olinmaydi (so'm)
   alertMinAmount: { type: Number, default: 1000, min: 0 },
-  // Limit bot (LIMIT_BOT_TOKEN): ogohlantirish yuboriladigan chat va botga /start yozgan chatlar
+  // Limit bot (LIMIT_BOT_TOKEN): qo'shimcha guruh (ixtiyoriy) va /start bosgan chatlar
   limitBotChatId: { type: String, default: '' },
   limitBotChatTitle: { type: String, default: '' },
   // Bot faqat shu Telegram foydalanuvchi ID'lari uchun ishlaydi

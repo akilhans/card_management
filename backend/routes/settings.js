@@ -55,7 +55,7 @@ router.put('/', auth, superAdmin, async (req, res) => {
     // Limit bot chati: botga /start yozgan chatlardan tanlanadi (bo'sh - yuborilmaydi)
     if (req.body.limitBotChatId !== undefined) {
       const id = String(req.body.limitBotChatId || '').trim();
-      if (id && !/^-?\d+$/.test(id)) return res.status(400).json({ message: "Chat noto'g'ri" });
+      if (id && !/^-\d+$/.test(id)) return res.status(400).json({ message: "Guruh noto'g'ri" });
       const cur = await Setting.findOne().lean();
       const found = ((cur && cur.limitBotChats) || []).find((c) => c.id === id);
       updates.limitBotChatId = id;
@@ -107,8 +107,8 @@ router.get('/limit-bot', auth, superAdmin, async (req, res) => {
 
 router.post('/limit-bot/test', auth, superAdmin, async (req, res) => {
   try {
-    await require('../services/limitBot').sendTest();
-    res.json({ ok: true });
+    const count = await require('../services/limitBot').sendTest();
+    res.json({ ok: true, count });
   } catch (err) {
     res.status(400).json({ message: err.message });
   }
