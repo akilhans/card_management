@@ -63,3 +63,13 @@ o'tkazma haqida xabar kelmagan bo'lsa, farq **xabarsiz tushum** hisoblanadi (`se
 - Buyruq **Telegram → akkaunt → Balans so'rash buyrug'i** da tanlanadi (bot buyruqlari va tugmalari avtomatik topiladi).
   Tanlanmagan bo'lsa botlarga hech narsa yuborilmaydi.
 - Yangi karta qo'shilganda uning balansi bot tarixidan avtomatik qidiriladi.
+
+## Limit bot
+Karta limitga yetganda (balans, qabul qilingan summa yoki limit o'zgarishi bilan) bot tanlangan chatga xabar yuboradi:
+"🔴 LIMIT BO'LDI", karta turi va oxirgi 4 raqami, bank, egasi, balans. Xabardagi **🔄 O'zgartirishni boshladim** tugmasi
+bosilganda xabar chatdan o'chadi (48 soatdan eski bo'lsa, tugma olinib "O'zgartirish boshlandi" yoziladi).
+1. @BotFather da bot yarating, tokenini Railway → Variables → `LIMIT_BOT_TOKEN` ga yozing.
+2. Botni guruhga qo'shing (yoki botga shaxsiy yozing) va `/start` yuboring.
+3. Saytda **Sozlamalar → Limit bot** da chatni tanlab saqlang, "Sinov xabari" bilan tekshiring.
+Har karta uchun bitta xabar: karta qayta faollashtirilgandan keyin yana limitga yetsa, yangi xabar keladi.
+Kod: `backend/services/limitBot.js`.

@@ -68,6 +68,47 @@ export default function Settings() {
     }
   };
 
+  // Limit bot
+  const [bot, setBot] = useState(null);
+  const [botChat, setBotChat] = useState('');
+  const [botMsg, setBotMsg] = useState({ ok: '', err: '' });
+  const [botBusy, setBotBusy] = useState(false);
+
+  const fetchBot = useCallback(async () => {
+    try {
+      const res = await api.get('/settings/limit-bot');
+      setBot(res.data);
+      setBotChat(res.data.chatId || '');
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
+  const saveBot = async (e) => {
+    e.preventDefault();
+    setBotMsg({ ok: '', err: '' });
+    try {
+      await api.put('/settings', { limitBotChatId: botChat });
+      await fetchBot();
+      setBotMsg({ ok: 'Saqlandi', err: '' });
+    } catch (err) {
+      setBotMsg({ ok: '', err: err.response?.data?.message || 'Xatolik yuz berdi' });
+    }
+  };
+
+  const testBot = async () => {
+    setBotMsg({ ok: '', err: '' });
+    setBotBusy(true);
+    try {
+      await api.post('/settings/limit-bot/test');
+      setBotMsg({ ok: 'Sinov xabari yuborildi. Telegramda tugmani bosib tekshiring', err: '' });
+    } catch (err) {
+      setBotMsg({ ok: '', err: err.response?.data?.message || "Yuborib bo'lmadi" });
+    } finally {
+      setBotBusy(false);
+    }
+  };
+
   const fetchLimitCards = useCallback(async () => {
     try {
       const res = await api.get('/cards');
@@ -80,7 +121,8 @@ export default function Settings() {
   useEffect(() => {
     fetchSettings();
     fetchLimitCards();
-  }, [fetchSettings, fetchLimitCards]);
+    fetchBot();
+  }, [fetchSettings, fetchLimitCards, fetchBot]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -262,6 +304,76 @@ export default function Settings() {
             </button>
           </div>
         </form>
+      </div>
+
+      <div className="bg-white rounded-xl shadow p-6 mb-6">
+        <h2 className="text-lg font-semibold text-gray-800 mb-1">Limit bot</h2>
+        <p className="text-sm text-gray-500 mb-5">
+          Karta limitga yetganda bot tanlangan chatga "limit bo'ldi" xabarini yuboradi. Xabardagi{' '}
+          <b>🔄 O'zgartirishni boshladim</b> tugmasi bosilganda xabar chatdan o'chadi.
+          Chat ro'yxatda chiqishi uchun botni guruhga qo'shing (yoki botga shaxsiy yozing) va <code>/start</code> yuboring,
+          keyin <b>Yangilash</b> ni bosing.
+        </p>
+        {botMsg.err && (
+          <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg mb-4 text-sm">{botMsg.err}</div>
+        )}
+        {botMsg.ok && (
+          <div className="bg-green-50 border border-green-200 text-green-700 px-3 py-2 rounded-lg mb-4 text-sm">{botMsg.ok}</div>
+        )}
+        {bot && !bot.enabled ? (
+          <div className="p-4 bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg text-sm">
+            Bot ulanmagan: @BotFather da bot yarating va uning tokenini Railway → Variables → <code>LIMIT_BOT_TOKEN</code> ga yozing.
+          </div>
+        ) : (
+          <form onSubmit={saveBot} className="space-y-4">
+            {bot?.username && (
+              <p className="text-sm text-gray-700">
+                Bot: <span className="font-medium">@{bot.username}</span>
+              </p>
+            )}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Chat</label>
+              <div className="flex gap-2">
+                <select
+                  value={botChat}
+                  onChange={(e) => setBotChat(e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">— tanlanmagan (yuborilmaydi) —</option>
+                  {bot?.chatId && !(bot.chats || []).some((c) => c.id === bot.chatId) && (
+                    <option value={bot.chatId}>{bot.chatTitle || bot.chatId}</option>
+                  )}
+                  {(bot?.chats || []).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title} {c.type === 'private' ? '(shaxsiy)' : '(guruh)'}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={fetchBot}
+                  className="border border-gray-300 hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-lg font-medium"
+                >
+                  Yangilash
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg font-medium">
+                Saqlash
+              </button>
+              <button
+                type="button"
+                onClick={testBot}
+                disabled={botBusy || !bot?.chatId}
+                title={!bot?.chatId ? 'Avval chatni saqlang' : ''}
+                className="border border-gray-300 hover:bg-gray-50 disabled:opacity-50 text-gray-700 px-5 py-2 rounded-lg font-medium"
+              >
+                {botBusy ? 'Yuborilmoqda...' : 'Sinov xabari yuborish'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
 
       <div className="bg-white rounded-xl shadow p-6">

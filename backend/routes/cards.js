@@ -286,8 +286,10 @@ router.patch('/:id/received', auth, superAdmin, async (req, res) => {
     } else {
       card.status = 'ACTIVE';
       card.limitReachedAt = null;
+      card.limitNotifiedAt = null;
     }
     await card.save();
+    if (card.status === 'LIMIT_REACHED') require('../services/limitBot').notifySoon([card._id]);
     const populated = await populateCard(Card.findById(card._id));
     res.json(populated);
   } catch (err) {
@@ -304,6 +306,7 @@ router.patch('/:id/reactivate', auth, superAdmin, async (req, res) => {
           status: 'ACTIVE',
           receivedAmount: 0,
           limitReachedAt: null,
+          limitNotifiedAt: null,
           assignedAdmin: null,
           taken: false,
           takenBy: null,

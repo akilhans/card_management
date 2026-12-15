@@ -96,6 +96,8 @@ if (process.env.VERCEL !== "1") {
   // Real vaqt: botdan xabar kelishi bilan darhol yoziladi (TG_REALTIME=0 bilan o'chiriladi).
   const realtime = process.env.TG_REALTIME !== "0";
   if (realtime) require("./services/telegramLive").startRealtime();
+  // Limit bot (LIMIT_BOT_TOKEN bo'lsa): limit bo'lgan kartalar haqida ogohlantirish
+  require("./services/limitBot").start();
   // Ehtiyot uchun davriy to'liq tekshiruv (real vaqtda o'tkazib yuborilgan xabarlar uchun)
   const tgEvery = Math.max(1, Number(process.env.TG_EVERY_MINUTES) || (realtime ? 30 : 10));
   const { readAllAccounts } = require("./services/telegram");
@@ -153,6 +155,7 @@ const shutdown = async (signal) => {
   const force = setTimeout(() => process.exit(0), 8000);
   try {
     server.close();
+    require("./services/limitBot").stop();
     const n = await require("./services/telegramLive").stopAll();
     console.log(`[server] ${n} ta Telegram ulanishi yopildi`);
     await mongoose.connection.close().catch(() => {});

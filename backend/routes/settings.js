@@ -52,6 +52,16 @@ router.put('/', auth, superAdmin, async (req, res) => {
       updates.alertMinAmount = alertMinAmount;
     }
 
+    // Limit bot chati: botga /start yozgan chatlardan tanlanadi (bo'sh - yuborilmaydi)
+    if (req.body.limitBotChatId !== undefined) {
+      const id = String(req.body.limitBotChatId || '').trim();
+      if (id && !/^-?\d+$/.test(id)) return res.status(400).json({ message: "Chat noto'g'ri" });
+      const cur = await Setting.findOne().lean();
+      const found = ((cur && cur.limitBotChats) || []).find((c) => c.id === id);
+      updates.limitBotChatId = id;
+      updates.limitBotChatTitle = id ? (found ? found.title : id) : '';
+    }
+
     if (Object.keys(updates).length === 0)
       return res.status(400).json({ message: 'Yangilash uchun ma\'lumot yuborilmadi' });
 
@@ -63,15 +73,35 @@ router.put('/', auth, superAdmin, async (req, res) => {
 
     // Limit o'zgarganda balansi shu limitga yetgan faol kartalar limit holatiga o'tadi
     if (updates.globalLimit !== undefined && updates.globalLimit > 0) {
-      await Card.updateMany(
-        { status: 'ACTIVE', balance: { $gte: updates.globalLimit } },
-        { $set: { status: 'LIMIT_REACHED', limitReachedAt: new Date() } }
-      );
+      const q = { status: 'ACTIVE', balance: { $gte: updates.globalLimit } };
+      const ids = (await Card.find(q, '_id').lean()).map((c) => c._id);
+      if (ids.length) {
+        await Card.updateMany({ ...q, _id: { $in: ids } }, { $set: { status: 'LIMIT_REACHED', limitReachedAt: new Date() } });
+        require('../services/limitBot').notifySoon(ids);
+      }
     }
 
     res.json(setting);
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+});
+
+// Limit bot holati va botga yozgan chatlar
+router.get('/limit-bot', auth, superAdmin, async (req, res) => {
+  try {
+    res.json(await require('../services/limitBot').status());
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+router.post('/limit-bot/test', auth, superAdmin, async (req, res) => {
+  try {
+    await require('../services/limitBot').sendTest();
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ message: err.message });
   }
 });
 

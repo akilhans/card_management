@@ -41,6 +41,7 @@ async function applyBalances(items, opts = {}) {
   const unmatched = [];
   const ambiguous = [];
   const limitHit = [];
+  const limitIds = [];
   const receipts = [];
 
   for (const it of list) {
@@ -74,7 +75,10 @@ async function applyBalances(items, opts = {}) {
     if (reached) {
       fields.status = 'LIMIT_REACHED';
       fields.limitReachedAt = card.limitReachedAt || new Date();
-      if (card.status !== 'LIMIT_REACHED') limitHit.push(`${card.type} *${last4}`);
+      if (card.status !== 'LIMIT_REACHED') {
+        limitHit.push(`${card.type} *${last4}`);
+        limitIds.push(card._id);
+      }
     }
     const filter = {
       _id: card._id,
@@ -123,6 +127,8 @@ async function applyBalances(items, opts = {}) {
   if (updated && limitHit.length) {
     console.log(`[limit] balans limitga (${limit}) yetdi: ${limitHit.join(', ')}`);
   }
+  // Limit botga xabar (faqat haqiqatan limitga o'tgan kartalar uchun yuboriladi)
+  if (limitIds.length) require('./limitBot').notifySoon(limitIds);
   if (receipts.length) {
     console.log(`[xabarsiz] ${receipts.map((x) => `${x.type} *${x.last4} +${x.amount}`).join(', ')}`);
     if (typeof opts.onReceipts === 'function') {
