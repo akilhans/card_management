@@ -71,5 +71,6 @@ bosilganda xabar chatdan o'chadi (48 soatdan eski bo'lsa, tugma olinib "O'zgarti
 1. @BotFather da bot yarating, tokenini Railway → Variables → `LIMIT_BOT_TOKEN` ga yozing.
 2. Botni guruhga qo'shing (yoki botga shaxsiy yozing) va `/start` yuboring.
 3. Saytda **Sozlamalar → Limit bot** da chatni tanlab saqlang, "Sinov xabari" bilan tekshiring.
+Bot faqat **Ruxsat berilgan Telegram ID'lar** uchun ishlaydi: boshqalar `/start` yozsa faqat o'z ID'sini oladi, tugmani bossa "ruxsat yo'q".
 Har karta uchun bitta xabar: karta qayta faollashtirilgandan keyin yana limitga yetsa, yangi xabar keladi.
 Kod: `backend/services/limitBot.js`.

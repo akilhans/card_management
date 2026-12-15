@@ -10,6 +10,8 @@ const settingSchema = new mongoose.Schema({
   // Limit bot (LIMIT_BOT_TOKEN): ogohlantirish yuboriladigan chat va botga /start yozgan chatlar
   limitBotChatId: { type: String, default: '' },
   limitBotChatTitle: { type: String, default: '' },
+  // Bot faqat shu Telegram foydalanuvchi ID'lari uchun ishlaydi
+  limitBotAllowedIds: { type: [String], default: [] },
   limitBotChats: {
     type: [new mongoose.Schema({ id: String, title: String, type: String, at: Date }, { _id: false })],
     default: [],

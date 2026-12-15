@@ -62,6 +62,15 @@ router.put('/', auth, superAdmin, async (req, res) => {
       updates.limitBotChatTitle = id ? (found ? found.title : id) : '';
     }
 
+    // Ruxsat berilgan Telegram ID'lar: vergul, probel yoki yangi qator bilan
+    if (req.body.limitBotAllowedIds !== undefined) {
+      const raw = Array.isArray(req.body.limitBotAllowedIds) ? req.body.limitBotAllowedIds.join(',') : String(req.body.limitBotAllowedIds || '');
+      const parts = raw.split(/[\s,;]+/).filter(Boolean);
+      const bad = parts.find((p) => !/^\d{3,15}$/.test(p));
+      if (bad) return res.status(400).json({ message: `Telegram ID noto'g'ri: ${bad}` });
+      updates.limitBotAllowedIds = [...new Set(parts)].slice(0, 50);
+    }
+
     if (Object.keys(updates).length === 0)
       return res.status(400).json({ message: 'Yangilash uchun ma\'lumot yuborilmadi' });
 

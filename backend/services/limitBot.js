@@ -5,6 +5,8 @@
 //  1) @BotFather da bot yarating, tokenini Railway Variables -> LIMIT_BOT_TOKEN ga yozing.
 //  2) Botni guruhga qo'shing (yoki botga shaxsiy yozing) va /start yuboring.
 //  3) Saytda Sozlamalar -> Limit bot -> shu chatni tanlab saqlang.
+// Bot faqat ruxsat berilgan Telegram ID'lar uchun ishlaydi (Sozlamalar -> Limit bot -> Ruxsat berilgan ID'lar):
+// boshqalar /start yozsa faqat o'z ID'sini oladi, tugmani bossa "ruxsat yo'q" deyiladi.
 // Bot Telegram Bot API orqali ishlaydi (qo'shimcha kutubxona kerak emas). Tugma bosilishi getUpdates bilan olinadi.
 const Card = require('../models/Card');
 const Setting = require('../models/Setting');
@@ -12,6 +14,15 @@ const Setting = require('../models/Setting');
 const TOKEN = () => String(process.env.LIMIT_BOT_TOKEN || '').trim();
 const enabled = () => Boolean(TOKEN());
 const CALLBACK = 'lim'; // tugma ma'lumoti: "lim:<kartaId>"
+
+// Ruxsat berilgan Telegram foydalanuvchi ID'lari
+async function allowedIds() {
+  const setting = await Setting.findOne().lean();
+  return new Set(((setting && setting.limitBotAllowedIds) || []).map(String));
+}
+// Shaxsiy chat (musbat ID) faqat ruxsat berilgan odamniki bo'lsa; guruhga yuborish mumkin
+const chatAllowed = (setting, chatId) =>
+  Number(chatId) < 0 || ((setting && setting.limitBotAllowedIds) || []).map(String).includes(String(chatId));
 
 async function call(method, body = {}) {
   const res = await fetch(`https://api.telegram.org/bot${TOKEN()}/${method}`, {
@@ -70,7 +81,7 @@ async function notifyCards(ids) {
   if (!enabled() || !ids || !ids.length) return 0;
   const setting = await Setting.findOne().lean();
   const chatId = setting && setting.limitBotChatId;
-  if (!chatId) return 0;
+  if (!chatId || !chatAllowed(setting, chatId)) return 0;
   const limit = Number(setting.globalLimit) || 0;
   let sent = 0;
   for (const id of ids) {
@@ -109,6 +120,7 @@ async function sendTest() {
   if (!enabled()) throw new Error("LIMIT_BOT_TOKEN o'rnatilmagan (Railway Variables)");
   const setting = await Setting.findOne().lean();
   if (!setting || !setting.limitBotChatId) throw new Error('Avval chatni tanlab saqlang');
+  if (!chatAllowed(setting, setting.limitBotChatId)) throw new Error("Tanlangan shaxsiy chat egasining ID'si ruxsat berilganlar ro'yxatida yo'q");
   await call('sendMessage', {
     chat_id: setting.limitBotChatId,
     text: "✅ Card Management: limit bo'lgan kartalar haqida xabarlar shu yerga keladi (sinov xabari).\nTugmani bosing - xabar o'chadi.",
@@ -141,6 +153,10 @@ async function onCallback(q) {
   if (!data.startsWith(`${CALLBACK}:`)) return call('answerCallbackQuery', { callback_query_id: q.id }).catch(() => {});
   const who = [q.from && q.from.first_name, q.from && q.from.last_name].filter(Boolean).join(' ') || (q.from && q.from.username) || '';
   const msg = q.message;
+  if (!(await allowedIds()).has(String(q.from && q.from.id))) {
+    await call('answerCallbackQuery', { callback_query_id: q.id, text: "Sizga ruxsat yo'q", show_alert: true }).catch(() => {});
+    return;
+  }
   try {
     await call('deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id });
   } catch (e) {
@@ -159,6 +175,14 @@ async function onCallback(q) {
 async function onMessage(m) {
   const text = String(m.text || '');
   if (!/^\/start\b/.test(text) && !/^\/start@/.test(text)) return;
+  const uid = String(m.from && m.from.id);
+  if (!(await allowedIds()).has(uid)) {
+    await call('sendMessage', {
+      chat_id: m.chat.id,
+      text: `Sizga ruxsat yo'q. Telegram ID'ingiz: ${uid}\nAdmin uni saytda Sozlamalar → Limit bot → Ruxsat berilgan ID'lar ga qo'shsin, keyin /start ni qayta yuboring.`,
+    }).catch(() => {});
+    return;
+  }
   await rememberChat(m.chat);
   await call('sendMessage', {
     chat_id: m.chat.id,
@@ -182,7 +206,8 @@ async function loop() {
           if (u.callback_query) await onCallback(u.callback_query);
           else if (u.message) await onMessage(u.message);
           else if (u.my_chat_member && ['member', 'administrator'].includes(u.my_chat_member.new_chat_member?.status)) {
-            await rememberChat(u.my_chat_member.chat); // bot guruhga qo'shildi
+            // Bot guruhga qo'shildi: faqat ruxsat berilgan odam qo'shgan bo'lsa eslab qolinadi
+            if ((await allowedIds()).has(String(u.my_chat_member.from && u.my_chat_member.from.id))) await rememberChat(u.my_chat_member.chat);
           }
         } catch (e) {
           console.warn('[limit-bot] xabarni qayta ishlashda xato:', e.message);
@@ -221,6 +246,7 @@ async function status() {
     chatId: (setting && setting.limitBotChatId) || '',
     chatTitle: (setting && setting.limitBotChatTitle) || '',
     chats: ((setting && setting.limitBotChats) || []).map((c) => ({ id: c.id, title: c.title, type: c.type })),
+    allowedIds: ((setting && setting.limitBotAllowedIds) || []).map(String),
   };
 }
 

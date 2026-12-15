@@ -71,6 +71,7 @@ export default function Settings() {
   // Limit bot
   const [bot, setBot] = useState(null);
   const [botChat, setBotChat] = useState('');
+  const [botIds, setBotIds] = useState('');
   const [botMsg, setBotMsg] = useState({ ok: '', err: '' });
   const [botBusy, setBotBusy] = useState(false);
 
@@ -79,6 +80,7 @@ export default function Settings() {
       const res = await api.get('/settings/limit-bot');
       setBot(res.data);
       setBotChat(res.data.chatId || '');
+      setBotIds((res.data.allowedIds || []).join(', '));
     } catch (err) {
       console.error(err);
     }
@@ -88,7 +90,7 @@ export default function Settings() {
     e.preventDefault();
     setBotMsg({ ok: '', err: '' });
     try {
-      await api.put('/settings', { limitBotChatId: botChat });
+      await api.put('/settings', { limitBotChatId: botChat, limitBotAllowedIds: botIds });
       await fetchBot();
       setBotMsg({ ok: 'Saqlandi', err: '' });
     } catch (err) {
@@ -331,6 +333,19 @@ export default function Settings() {
                 Bot: <span className="font-medium">@{bot.username}</span>
               </p>
             )}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Ruxsat berilgan Telegram ID'lar</label>
+              <input
+                value={botIds}
+                onChange={(e) => setBotIds(e.target.value.replace(/[^\d,\s]/g, ''))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="Masalan: 123456789, 987654321"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                Bot faqat shu odamlar uchun ishlaydi: ular /start yozganda chat ro'yxatga qo'shiladi va faqat ular tugmani bosa oladi.
+                Boshqa odam botga /start yozsa, bot unga Telegram ID'sini aytadi: shu raqamni bu yerga qo'shing.
+              </p>
+            </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Chat</label>
               <div className="flex gap-2">
