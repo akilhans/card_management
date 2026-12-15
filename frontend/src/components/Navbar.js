@@ -18,8 +18,8 @@ export default function Navbar() {
       : 'text-gray-300 hover:text-white hover:bg-gray-700';
 
   return (
-    <nav className="bg-gray-900 text-white px-3 sm:px-6 py-2 sm:py-0 flex flex-wrap sm:flex-nowrap items-center justify-between gap-y-2 sm:h-14">
-      <div className="flex flex-wrap items-center gap-1">
+    <nav className="bg-gray-900 text-white px-6 py-0 flex items-center justify-between h-14">
+      <div className="flex items-center gap-1">
         <span className="font-bold text-lg mr-4 text-blue-400">KartaMgmt</span>
 
         {user?.role === 'super_admin' && (
