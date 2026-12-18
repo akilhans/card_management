@@ -26,6 +26,10 @@ const cardSchema = new mongoose.Schema({
   balance: { type: Number, default: null },
   balanceMessageAt: { type: Date, default: null },
   balanceUpdatedAt: { type: Date, default: null },
+  // Joriy limit davrida kartaga tushgan pul (bot xabarlaridagi balans o'sishlari yig'indisi).
+  // Limit shu summa YOKI balans globalLimit'ga yetganda ishlaydi. Davr limitResetDays kun.
+  incomingTotal: { type: Number, default: 0 },
+  incomingSince: { type: Date, default: null },
   // Bank tomonidan bloklangan karta: adminlarga ko'rsatilmaydi va olinmaydi
   blocked: { type: Boolean, default: false },
   blockedAt: { type: Date, default: null },

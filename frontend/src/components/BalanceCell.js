@@ -15,6 +15,11 @@ export default function BalanceCell({ card }) {
       <span className="font-semibold text-emerald-700">{fmt(card.balance)}</span>{' '}
       <span className="text-xs text-gray-400">UZS</span>
       {when && <div className="text-[11px] text-gray-400">{when}</div>}
+      {Number(card.incomingTotal) > 0 && (
+        <div className="text-[11px] text-indigo-600" title="Joriy limit davrida kartaga tushgan pul (limit shunga ham qaraydi)">
+          Tushgan: {fmt(card.incomingTotal)}
+        </div>
+      )}
     </div>
   );
 }

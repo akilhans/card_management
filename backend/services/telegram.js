@@ -151,15 +151,21 @@ async function readBot(client, username, limit) {
   }
   const found = new Map();
   const lastTx = new Map(); // har karta uchun eng yangi o'tkazma xabari sanasi (xabarsiz tushumni ajratish uchun)
+  const points = new Map(); // har karta balanslari tarixi: limit davrida tushgan pulni hisoblash uchun
   for await (const m of client.iterMessages(entity, { limit })) { // eng yangisidan boshlanadi
     const messageDate = new Date(m.date * 1000).toISOString();
     for (const p of parseAll(m.message)) {
       const key = `${p.type || '?'}:${p.last4}`;
       if (!found.has(key)) found.set(key, { ...p, messageDate });
       if (p.kind === 'tx' && !lastTx.has(key)) lastTx.set(key, messageDate);
+      points.set(key, [...(points.get(key) || []), { at: messageDate, balance: p.balance }]);
     }
   }
-  return [...found.entries()].map(([key, it]) => (lastTx.has(key) ? { ...it, prevTxAt: lastTx.get(key) } : it));
+  return [...found.entries()].map(([key, it]) => ({
+    ...it,
+    ...(lastTx.has(key) ? { prevTxAt: lastTx.get(key) } : {}),
+    points: points.get(key) || [],
+  }));
 }
 
 // Bitta akkauntning hamma botlarini o'qib, balanslarni saytga yozadi
@@ -180,7 +186,9 @@ async function readAccount(acc) {
           // Bir necha botda: eng yangi xabar olinadi, oxirgi o'tkazma sanasi esa hammasidan eng yangisi
           const prevTxAt = [prev && prev.prevTxAt, it.prevTxAt].filter(Boolean).sort().pop();
           const next = !prev || prev.messageDate < it.messageDate ? it : prev;
-          newest.set(key, prevTxAt ? { ...next, prevTxAt } : next);
+          // Balans tarixi hamma botlardan birlashtiriladi
+          const points = [...((prev && prev.points) || []), ...(it.points || [])];
+          newest.set(key, { ...next, ...(prevTxAt ? { prevTxAt } : {}), points });
         }
       } catch (e) {
         if (isSessionDead(e)) throw e;

@@ -14,6 +14,8 @@ const autoReactivateCards = async () => {
       $set: {
         status: 'ACTIVE',
         receivedAmount: 0,
+        incomingTotal: 0,
+        incomingSince: new Date(),
         limitReachedAt: null,
         limitNotifiedAt: null,
         assignedAdmin: null,

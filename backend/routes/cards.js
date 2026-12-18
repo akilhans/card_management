@@ -305,6 +305,8 @@ router.patch('/:id/reactivate', auth, superAdmin, async (req, res) => {
         {
           status: 'ACTIVE',
           receivedAmount: 0,
+          incomingTotal: 0,
+          incomingSince: new Date(),
           limitReachedAt: null,
           limitNotifiedAt: null,
           assignedAdmin: null,

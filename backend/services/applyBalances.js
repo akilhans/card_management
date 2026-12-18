@@ -3,6 +3,22 @@ const Setting = require('../models/Setting');
 const UnannouncedReceipt = require('../models/UnannouncedReceipt');
 
 const last4Of = (n) => String(n || '').replace(/\D/g, '').slice(-4);
+const DAY = 24 * 60 * 60 * 1000;
+
+// Balans tarixidan (bot xabarlari) "since" dan keyin kartaga tushgan pul: ketma-ket ikki balans
+// orasidagi o'sishlar yig'indisi (pul yechilsa balans kamayadi, u hisoblanmaydi).
+function sumIncoming(points, since) {
+  const list = (points || [])
+    .map((p) => ({ at: new Date(p.at).getTime(), balance: Number(p.balance) }))
+    .filter((p) => Number.isFinite(p.at) && Number.isFinite(p.balance))
+    .sort((a, b) => a.at - b.at);
+  let sum = 0;
+  for (let i = 1; i < list.length; i++) {
+    const d = list[i].balance - list[i - 1].balance;
+    if (d > 0 && list[i].at >= since) sum += d;
+  }
+  return Math.round(sum * 100) / 100;
+}
 // Telefon raqamini solishtirish uchun oxirgi 9 raqam (+998 bo'lsa ham, bo'lmasa ham bir xil)
 const phone9 = (p) => String(p || '').replace(/\D/g, '').slice(-9);
 
@@ -21,10 +37,12 @@ async function applyBalances(items, opts = {}) {
   const owner = phone9(opts.ownerPhone);
   const cards = await Card.find(
     {},
-    'type number limitReachedAt status cardHolderPhone balance balanceMessageAt bankName cardHolderName'
+    'type number limitReachedAt status cardHolderPhone balance balanceMessageAt bankName cardHolderName incomingTotal incomingSince'
   ).lean();
   const setting = await Setting.findOne().lean();
   const limit = setting ? Number(setting.globalLimit) || 0 : 0;
+  const periodMs = Math.max(1, Number(setting && setting.limitResetDays) || 30) * DAY;
+  const now = Date.now();
   const minAlert = Math.max(0.01, Number(setting && setting.alertMinAmount) || 0);
 
   const byKey = new Map();
@@ -43,6 +61,7 @@ async function applyBalances(items, opts = {}) {
   const limitHit = [];
   const limitIds = [];
   const receipts = [];
+  const incomeOps = []; // faqat tushum hisobini saqlash (yangilangan kartalar soniga qo'shilmaydi)
 
   for (const it of list) {
     const last4 = String(it.last4 || '');
@@ -69,9 +88,33 @@ async function applyBalances(items, opts = {}) {
       continue;
     }
     const card = candidates[0];
-    // Balans belgilangan limitga yetgan bo'lsa, karta "limit yetdi" holatiga o'tadi.
-    const reached = limit > 0 && balance >= limit;
-    const fields = { balance, balanceMessageAt: date, balanceUpdatedAt: new Date() };
+
+    // Joriy limit davrida kartaga tushgan pul
+    const since = card.incomingSince ? new Date(card.incomingSince).getTime() : null;
+    // Davr tugagan (va karta limitda emas) - yangi davr boshlanadi, hisob noldan
+    const newPeriod = since !== null && now - since > periodMs && card.status !== 'LIMIT_REACHED';
+    // Birinchi marta: o'tgan davr (limitResetDays kun) ichidagi tushumlar ham bot tarixidan hisoblanadi
+    // (yangi davr shu xabardan boshlanadi, shu xabardagi tushum ham hisoblanadi)
+    const periodStart = Math.min(now, date.getTime());
+    const countFrom = newPeriod ? periodStart : since !== null ? since : now - periodMs;
+    let incoming = newPeriod ? 0 : Number(card.incomingTotal) || 0;
+    const prevBalAt = card.balanceMessageAt ? new Date(card.balanceMessageAt).getTime() : null;
+    // Real vaqtdagi bitta xabar: oldingi balansdan o'sgan bo'lsa, farq tushum
+    if (card.balance != null && prevBalAt !== null && date.getTime() > prevBalAt && date.getTime() >= countFrom && balance > card.balance) {
+      incoming += balance - Number(card.balance);
+    }
+    // To'liq o'qish: bot tarixidan hisoblangan tushum (real vaqtda o'tkazib yuborilganlari ham)
+    // (saytda saqlangan oxirgi balans ham tarixga qo'shiladi: undan keyingi birinchi tushum ham hisoblanadi)
+    if (Array.isArray(it.points) && it.points.length) {
+      const known = card.balance != null && prevBalAt !== null ? [{ at: card.balanceMessageAt, balance: card.balance }] : [];
+      incoming = Math.max(incoming, sumIncoming([...known, ...it.points], countFrom));
+    }
+    incoming = Math.round(incoming * 100) / 100;
+    const incomingFields = { incomingTotal: incoming, incomingSince: new Date(newPeriod || since === null ? periodStart : since) };
+
+    // Balans YOKI davr ichida tushgan pul belgilangan limitga yetsa, karta "limit yetdi" holatiga o'tadi.
+    const reached = limit > 0 && (balance >= limit || incoming >= limit);
+    const fields = { balance, balanceMessageAt: date, balanceUpdatedAt: new Date(), ...incomingFields };
     if (reached) {
       fields.status = 'LIMIT_REACHED';
       fields.limitReachedAt = card.limitReachedAt || new Date();
@@ -118,14 +161,25 @@ async function applyBalances(items, opts = {}) {
       continue;
     }
     ops.push({ updateOne: { filter, update: { $set: fields } } });
+
+    // Xabar allaqachon yozilgan bo'lsa ham (sana filtri o'tkazmaydi), tarixdan topilgan tushum saqlanadi
+    if (incoming > (Number(card.incomingTotal) || 0) || newPeriod || since === null) {
+      const extra = { ...incomingFields };
+      if (reached && card.status !== 'LIMIT_REACHED') {
+        extra.status = 'LIMIT_REACHED';
+        extra.limitReachedAt = card.limitReachedAt || new Date();
+      }
+      incomeOps.push({ updateOne: { filter: { _id: card._id, balanceMessageAt: { $gte: date } }, update: { $set: extra } } });
+    }
   }
 
   if (ops.length) {
     const r = await Card.bulkWrite(ops, { ordered: true });
     updated += r.modifiedCount;
   }
-  if (updated && limitHit.length) {
-    console.log(`[limit] balans limitga (${limit}) yetdi: ${limitHit.join(', ')}`);
+  if (incomeOps.length) await Card.bulkWrite(incomeOps, { ordered: true });
+  if (limitHit.length) {
+    console.log(`[limit] balans yoki tushgan pul limitga (${limit}) yetdi: ${limitHit.join(', ')}`);
   }
   // Limit botga xabar (faqat haqiqatan limitga o'tgan kartalar uchun yuboriladi)
   if (limitIds.length) require('./limitBot').notifySoon(limitIds);
@@ -140,4 +194,4 @@ async function applyBalances(items, opts = {}) {
   return { updated, unmatched, ambiguous, unannounced: receipts.length };
 }
 
-module.exports = { applyBalances, last4Of };
+module.exports = { applyBalances, last4Of, sumIncoming };

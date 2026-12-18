@@ -216,7 +216,7 @@ export default function Settings() {
       <div className="bg-white rounded-xl shadow p-6 mb-6">
         <h2 className="text-lg font-semibold text-gray-800 mb-1">Global karta limiti</h2>
         <p className="text-sm text-gray-500 mb-6">
-          Kartaning qabul qilingan summasi ushbu limitga yetganda yoki undan oshganda, u avtomatik ravishda{' '}
+          Kartaga tushgan pul (Telegram botlari xabarlaridan, qayta faollashtirish muddati ichida) yoki uning balansi ushbu limitga yetganda, u avtomatik ravishda{' '}
           <span className="font-medium text-red-600">LIMIT YETDI</span> deb belgilanadi.
           Avtomatik tekshirishni o'chirish uchun 0 qo'ying.
         </p>

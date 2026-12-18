@@ -80,9 +80,12 @@ router.put('/', auth, superAdmin, async (req, res) => {
       { new: true, upsert: true, setDefaultsOnInsert: true }
     );
 
-    // Limit o'zgarganda balansi shu limitga yetgan faol kartalar limit holatiga o'tadi
+    // Limit o'zgarganda balansi yoki tushgan puli shu limitga yetgan faol kartalar limit holatiga o'tadi
     if (updates.globalLimit !== undefined && updates.globalLimit > 0) {
-      const q = { status: 'ACTIVE', balance: { $gte: updates.globalLimit } };
+      const q = {
+        status: 'ACTIVE',
+        $or: [{ balance: { $gte: updates.globalLimit } }, { incomingTotal: { $gte: updates.globalLimit } }],
+      };
       const ids = (await Card.find(q, '_id').lean()).map((c) => c._id);
       if (ids.length) {
         await Card.updateMany({ ...q, _id: { $in: ids } }, { $set: { status: 'LIMIT_REACHED', limitReachedAt: new Date() } });
