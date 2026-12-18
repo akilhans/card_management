@@ -225,25 +225,41 @@ async function readAccount(acc) {
 
 // Hamma faol akkauntlarni o'qiydi (cron va "Hammasini hozir o'qish" tugmasi)
 let running = null;
+// Saytdagi "Yangilash" tugmasi uchun: qancha akkaunt tekshirilgani
+const progress = { running: false, done: 0, total: 0, startedAt: null, finishedAt: null, error: '' };
+
 async function readAllAccounts() {
   if (running) return running; // bir vaqtda ikki marta ishga tushmasin
   running = (async () => {
     const accounts = await TgAccount.find({ status: 'active', enabled: true });
+    Object.assign(progress, { running: true, done: 0, total: accounts.length, startedAt: new Date(), finishedAt: null, error: '' });
     const out = [];
     for (const acc of accounts) {
       const r = await readAccount(acc);
       out.push({ name: acc.name, ...r, error: acc.lastError });
+      progress.done += 1;
     }
     return out;
   })();
   try {
     return await running;
+  } catch (e) {
+    progress.error = friendly(e);
+    throw e;
   } finally {
     running = null;
+    Object.assign(progress, { running: false, finishedAt: new Date() });
   }
 }
 
+// Fonda boshlaydi (javobni kutmaydi); holatini readAllStatus() bilan kuzatish mumkin
+function startReadAll() {
+  if (!running) readAllAccounts().catch((e) => console.warn('[telegram] tekshiruv xatosi:', e.message));
+  return readAllStatus();
+}
+const readAllStatus = () => ({ ...progress, running: Boolean(running) || progress.running });
+
 module.exports = {
-  sendCode, submitCode, submitPassword, logOut, readAccount, readAllAccounts,
+  sendCode, submitCode, submitPassword, logOut, readAccount, readAllAccounts, startReadAll, readAllStatus,
   friendly, isSessionDead, openClient, closeClient,
 };

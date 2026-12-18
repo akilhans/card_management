@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../../api/axios';
 
 const fmtTime = (v) => (v ? new Date(v).toLocaleString('uz-UZ') : '—');
@@ -100,6 +100,42 @@ export default function Problems() {
     load();
   }, [load]);
 
+  // "Yangilash": hamma Telegram akkauntlar qayta o'qiladi, tugagach ro'yxat yangilanadi
+  const [check, setCheck] = useState(null); // { running, done, total }
+  const pollTimer = useRef(null);
+  const poll = useCallback(async () => {
+    try {
+      const r = await api.get('/problems/recheck');
+      setCheck(r.data);
+      if (r.data.running) {
+        pollTimer.current = setTimeout(poll, 3000);
+      } else {
+        load();
+      }
+    } catch {
+      setCheck(null);
+      load();
+    }
+  }, [load]);
+
+  // Sahifa ochilganda tekshiruv ketayotgan bo'lsa, holatini ko'rsatadi
+  useEffect(() => {
+    api.get('/problems/recheck').then((r) => r.data.running && poll()).catch(() => {});
+    return () => clearTimeout(pollTimer.current);
+  }, [poll]);
+
+  const recheck = async () => {
+    clearTimeout(pollTimer.current);
+    try {
+      const r = await api.post('/problems/recheck');
+      setCheck(r.data);
+      pollTimer.current = setTimeout(poll, 2000);
+    } catch (err) {
+      setError(err.response?.data?.message || "Tekshiruvni boshlab bo'lmadi");
+    }
+  };
+  const checking = Boolean(check && check.running);
+
   const resend = async () => {
     try {
       const r = await api.post('/unannounced/resend');
@@ -147,13 +183,25 @@ export default function Problems() {
           </p>
         </div>
         <button
-          onClick={load}
-          disabled={loading}
+          onClick={recheck}
+          disabled={checking || loading}
+          title="Hamma Telegram akkauntlarni qayta tekshiradi (botlarga hech narsa yuborilmaydi)"
           className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-sm font-medium"
         >
-          {loading ? 'Yangilanmoqda...' : 'Yangilash'}
+          {checking ? `Tekshirilmoqda ${check.done}/${check.total}...` : loading ? 'Yangilanmoqda...' : 'Yangilash'}
         </button>
       </div>
+      {checking && (
+        <p className="text-sm text-blue-700">
+          Telegram akkauntlar qayta tekshirilmoqda: {check.done} / {check.total}. Tugagach ro'yxat o'zi yangilanadi.
+        </p>
+      )}
+      {check && !check.running && check.finishedAt && (
+        <p className="text-sm text-green-700">
+          Tekshiruv tugadi: {check.done} ta akkaunt tekshirildi ({fmtTime(check.finishedAt)}).
+          {check.error && <span className="text-red-600"> Xato: {check.error}</span>}
+        </p>
+      )}
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       <Section

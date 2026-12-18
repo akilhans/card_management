@@ -48,7 +48,12 @@ router.get('/', auth, superAdmin, async (req, res) => {
       }
       return [...map.values()];
     };
-    const notOnSite = collect('unmatched');
+    // Oxirgi tekshiruvdan keyin saytga qo'shilgan kartalar darhol ro'yxatdan chiqadi
+    const siteLast4 = new Set(cards.map((c) => last4Of(c.number)));
+    const notOnSite = collect('unmatched').filter((e) => {
+      const l4 = (e.label.match(/(\d{4})$/) || [])[1];
+      return !(l4 && siteLast4.has(l4));
+    });
     const ambiguous = collect('ambiguous').map((e) => {
       const l4 = (e.label.match(/(\d{4})$/) || [])[1];
       return { ...e, cards: l4 ? cards.filter((c) => last4Of(c.number) === l4).map(cardView) : [] };
@@ -76,6 +81,16 @@ router.get('/', auth, superAdmin, async (req, res) => {
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
+});
+
+// "Yangilash" tugmasi: hamma Telegram akkauntlarni qayta o'qishni fonda boshlaydi (botlarga hech narsa yuborilmaydi)
+router.post('/recheck', auth, superAdmin, (req, res) => {
+  res.json(require('../services/telegram').startReadAll());
+});
+
+// Tekshiruv holati: nechta akkaunt tekshirildi
+router.get('/recheck', auth, superAdmin, (req, res) => {
+  res.json(require('../services/telegram').readAllStatus());
 });
 
 module.exports = router;
